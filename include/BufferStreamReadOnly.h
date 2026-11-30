@@ -9,6 +9,7 @@
 #include <bit>
 #include <span>
 #include <vector>
+#include <array>
 
 
 /// Only POD types are directly readable from the stream.
@@ -100,7 +101,7 @@ protected:
 		return this;
 	}
 
-	[[nodiscard]] virtual std::byte byte_at(std::uint8_t index) const {
+	[[nodiscard]] virtual std::byte byte_at(const std::uint64_t index) const {
 		if (this->useExceptions && index >= bufferLen) {
 			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
 		}
@@ -126,7 +127,7 @@ public:
 		if (!copy_data) {
 			this->buffer = reinterpret_cast<std::byte*>(buffer);
 		} else {
-			this->buffer = new std::byte[sizeof(T) * bufferLen_];
+			this->buffer = new std::byte[this->bufferLen];
 			std::memcpy(this->buffer, buffer, bufferLen_);
 		}
 
@@ -144,6 +145,21 @@ public:
 	explicit BufferStreamReadOnly(T& buffer, bool copy_data = false)
 			: BufferStreamReadOnly(buffer.data(), buffer.size() * sizeof(typename T::value_type), copy_data) {}
 
+	template<BufferStreamPossiblyNonContiguousResizableContainer T>
+	explicit BufferStreamReadOnly(T& buffer) requires BufferStreamPODType<typename T::value_type>:
+		bufferLen(sizeof(typename T::value_type) * buffer.size()),
+		bufferPos(0),
+		useExceptions(true),
+		bigEndian(false) {
+
+		this->buffer = new std::byte[this->bufferLen];
+
+		for (auto element : buffer) {
+			std::memcpy(this->buffer + this->bufferPos, &element, 1);
+		}
+
+		this->bufferPos = 0;
+	}
 
 	/// PUBLIC INTERFACE
 
@@ -319,7 +335,7 @@ public:
 	BufferStreamReadOnly* read(T(&obj)[N]) {
 
 		if (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
-			this->read_raw(reinterpret_cast<std::byte*>(&obj), N); // If the endianess matches and we're reading a POD type we can cast the raw data onto the array, saving a lot of time.
+			this->read_raw(reinterpret_cast<std::byte*>(&obj), sizeof(T) * N); // If the endianess matches and we're reading a POD type we can cast the raw data onto the array, saving a lot of time.
 			// However, if the endianess doesn't match, we have to account for byte swapping.
 		} else {
 			for (std::uint64_t i = 0; i < N; i++) {
@@ -355,7 +371,7 @@ public:
 	BufferStreamReadOnly* read(std::array<T, N>& obj) {
 
 		if constexpr (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
-			this->read_raw(reinterpret_cast<std::byte*>(obj.data()), N);
+			this->read_raw(reinterpret_cast<std::byte*>(obj.data()), sizeof(T) * N);
 		} else {
 			for (std::uint64_t i = 0; i < N; i++) {
 				this->read(obj[i]);
@@ -381,7 +397,7 @@ public:
 
 		if (BufferStreamPODByteType<typename T::value_type> && BufferStreamResizableContiguousContainer<T> && ENDIAN_MATCH) {
 			obj.resize(n);
-			this->read_raw(reinterpret_cast<std::byte*>(obj.data()), n);
+			this->read_raw(reinterpret_cast<std::byte*>(obj.data()), sizeof(T) * n);
 		} else {
 			// BufferStreamPossiblyNonContiguousResizableContainer doesn't guarantee T::reserve(std::uint64_t) exists!
 			if constexpr (requires([[maybe_unused]] T& t) {
@@ -390,7 +406,8 @@ public:
 				obj.reserve(n);
 			}
 			for (std::uint64_t i = 0; i < n; i++) {
-				obj.push_back(this->read<typename T::value_type>());
+				obj.emplace_back();
+				this->read<typename T::value_type>(obj.back());
 			}
 		}
 		return this;
@@ -421,7 +438,7 @@ public:
 		}
 
 		if constexpr (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
-			this->read_raw(reinterpret_cast<std::byte*>(obj), n);
+			this->read_raw(reinterpret_cast<std::byte*>(obj), sizeof(T) * n);
 		} else {
 			for (std::uint64_t i = 0; i < n; i++) {
 				obj[i] = this->read<T>();
@@ -438,7 +455,7 @@ public:
 		}
 
 		if constexpr (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
-			this->read_raw(reinterpret_cast<std::byte*>(obj.data()), obj.size());
+			this->read_raw(reinterpret_cast<std::byte*>(obj.data()), sizeof(T) * obj.size());
 		} else {
 			for (decltype(obj.size()) i = 0; i < obj.size(); ++i) {
 				obj[i] = this->read<T>();
@@ -461,7 +478,7 @@ public:
 		}
 
 		if constexpr (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
-			this->read_raw(reinterpret_cast<std::byte*>(obj.data()), obj.size());
+			this->read_raw(reinterpret_cast<std::byte*>(obj.data()), sizeof(T) * obj.size());
 		} else {
 			for (std::uint64_t i = 0; i < n; i++) {
 				obj[i] = this->read<T>();
@@ -498,7 +515,7 @@ public:
 
 		obj.reserve(n);
 		if (!stopOnNullTerminator && ENDIAN_MATCH) {
-			this->read_raw(reinterpret_cast<std::byte*>(obj.data()), n);
+			this->read_raw(reinterpret_cast<std::byte*>(obj.data()), sizeof(char) * n);
 		} else {
 			for (std::uint64_t i = 0; i < n; i++) {
 				char temp;
