@@ -2,6 +2,7 @@
 
 #include <deque>
 
+#include <BufferStreamReadOnly.h>
 #include <BufferStream.h>
 #include <FileStream.h>
 
