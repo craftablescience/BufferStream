@@ -75,6 +75,7 @@ constexpr auto BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE = "Attempted to read val
 constexpr auto BUFFERSTREAM_BIG_ENDIAN_POD_TYPE_ERROR_MESSAGE = "Cannot change endianness of complex types!";
 
 
+
 /// The endianess of the stream and native match
 #define ENDIAN_MATCH ((std::endian::native == std::endian::little && !this->bigEndian) || (std::endian::native == std::endian::big && this->bigEndian))
 
@@ -87,10 +88,11 @@ protected:
     std::uint64_t bufferPos;
     bool useExceptions;
     bool bigEndian;
+	bool heap; // If buffer is a heap object owned by us.
 
 
 	/// Read a byte array.
-	virtual BufferStreamReadOnly* read_raw(std::byte* obj, const std::uint64_t size) {
+	virtual BufferStreamReadOnly& read_raw(std::byte* obj, const std::uint64_t size) {
 		if (this->useExceptions && this->bufferPos + size > this->bufferLen) {
 			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
 		}
@@ -98,7 +100,7 @@ protected:
 		std::memcpy(obj, this->buffer + this->bufferPos, size);
 		this->bufferPos += size;
 
-		return this;
+		return *this;
 	}
 
 	[[nodiscard]] virtual std::byte byte_at(const std::uint64_t index) const {
@@ -108,26 +110,38 @@ protected:
 		return this->buffer[index];
 	}
 
+	[[nodiscard]] virtual std::byte* buffer_view(const std::uint64_t size) const {
+		if (this->useExceptions && this->bufferPos + size > this->bufferLen) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
+		}
+
+		return this->buffer + this->bufferPos;
+	}
 
 public:
-    virtual ~BufferStreamReadOnly() = default;
+    virtual ~BufferStreamReadOnly() {
+	    if (this->heap) {
+		    delete [] this->buffer;
+	    }
+    };
 
-    /// Create by passing an array pointer
+    /// Create by passing a pointer to raw data.
 	/// @param buffer The underlaying data that we'll be reading from
 	/// @param bufferLen_ The length of that buffer
 	/// @param copy_data Whether to copy the underlaying data or not. Useful for when you cannot guarantee the data will always exist in the lifetime of this buffer.
-
 	template<BufferStreamPODType T>
 	BufferStreamReadOnly(T* buffer, std::uint64_t bufferLen_, bool copy_data = false):
 		bufferLen(sizeof(T) * bufferLen_),
 		bufferPos(0),
 		useExceptions(true),
-		bigEndian(false) {
+		bigEndian(false),
+		heap(false) {
 
 		if (!copy_data) {
 			this->buffer = reinterpret_cast<std::byte*>(buffer);
 		} else {
 			this->buffer = new std::byte[this->bufferLen];
+			this->heap = true;
 			std::memcpy(this->buffer, buffer, bufferLen_);
 		}
 
@@ -145,6 +159,7 @@ public:
 	explicit BufferStreamReadOnly(T& buffer, bool copy_data = false)
 			: BufferStreamReadOnly(buffer.data(), buffer.size() * sizeof(typename T::value_type), copy_data) {}
 
+	/// For buffers that are possibly non contigous. Implicitly copies the data from buffer and owns it.
 	template<BufferStreamPossiblyNonContiguousResizableContainer T>
 	explicit BufferStreamReadOnly(T& buffer) requires BufferStreamPODType<typename T::value_type>:
 		bufferLen(sizeof(typename T::value_type) * buffer.size()),
@@ -153,6 +168,7 @@ public:
 		bigEndian(false) {
 
 		this->buffer = new std::byte[this->bufferLen];
+		this->heap = true;
 
 		for (auto element : buffer) {
 			std::memcpy(this->buffer + this->bufferPos, &element, 1);
@@ -185,24 +201,24 @@ public:
 	}
 
 	/// Sets the exceptions state
-	BufferStreamReadOnly* set_exceptions_enabled(bool exceptions) {
+	BufferStreamReadOnly& set_exceptions_enabled(bool exceptions) {
 		this->useExceptions = exceptions;
-		return this;
+		return *this;
 	}
 
 	[[nodiscard]] bool is_big_endian() const {
 		return this->bigEndian;
 	}
 
-	BufferStreamReadOnly* set_big_endian(bool readBigEndian) {
+	BufferStreamReadOnly& set_big_endian(bool readBigEndian) {
 		this->bigEndian = readBigEndian;
-		return this;
+		return *this;
 	}
 
 	/// Moves the pointer to the specified offset.
 	/// @param offset The offset from the start/current/end
 	/// @param offsetFrom Where the offset is applied from: start / current / end. If "end" is selected, the offset will be applied in the reverse direction.
-	BufferStreamReadOnly* seek(std::int64_t offset, std::ios::seekdir offsetFrom = std::ios::beg) {
+	BufferStreamReadOnly& seek(std::int64_t offset, std::ios::seekdir offsetFrom) {
 		switch (offsetFrom) {
 			case std::ios::beg:
 				if (this->useExceptions && (std::cmp_greater(offset, this->bufferLen) || offset < 0)) {
@@ -225,36 +241,17 @@ public:
 			default:
 				break;
 		}
-		return this;
+		return *this;
 	}
 
-	/// Moves the pointer to the specified offset (unsigned version).
-	/// @param offset The offset from the start/current/end
-	/// @param offsetFrom Where the offset is applied from: start / current / end. If "end" is selected, the offset will be applied in the reverse direction.
-	BufferStreamReadOnly* seek(std::uint64_t offset, std::ios::seekdir offsetFrom = std::ios::beg) {
-		switch (offsetFrom) {
-			case std::ios::beg:
-				if (this->useExceptions && offset > this->bufferLen) {
-					throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
-				}
-				this->bufferPos = offset;
-				break;
-			case std::ios::cur:
-				if (this->useExceptions && this->bufferPos + offset > this->bufferLen) {
-					throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
-				}
-				this->bufferPos += offset;
-				break;
-			case std::ios::end:
-				if (this->useExceptions && offset > this->bufferLen) {
-					throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
-				}
-				this->bufferPos = this->bufferLen - offset;
-				break;
-			default:
-				break;
+	/// Moves the pointer to the specified offset.
+	BufferStreamReadOnly& seek(std::uint64_t offset) {
+		if (this->useExceptions && offset > this->bufferLen) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
 		}
-		return this;
+		this->bufferPos = offset;
+
+		return *this;
 	}
 
 	//BufferStreamReadOnly* seek_u(std::uint64_t offset, std::ios::seekdir offsetFrom = std::ios::beg) {
@@ -263,18 +260,9 @@ public:
 
 	/// Moves the internal pointer n bytes forward or back.
 	template<BufferStreamPODType T = std::byte>
-	BufferStreamReadOnly* skip(std::int64_t n = 1) {
+	BufferStreamReadOnly& skip(std::int64_t n = 1) {
 		if (!n) {
-			return this;
-		}
-		return this->seek(sizeof(T) * n, std::ios::cur);
-	}
-
-	/// Moves the internal pointer n bytes forward.
-	template<BufferStreamPODType T = std::byte>
-	BufferStreamReadOnly* skip(std::uint64_t n = 1) {
-		if (!n) {
-			return this;
+			return *this;
 		}
 		return this->seek(sizeof(T) * n, std::ios::cur);
 	}
@@ -286,9 +274,9 @@ public:
 
 	/// Read a basic (POD) type from the buffer.
 	template<BufferStreamPODType T>
-	BufferStreamReadOnly* read(T& obj) {
+	BufferStreamReadOnly& read(T& obj) {
 
-		this->read_raw(reinterpret_cast<std::byte*>(obj), sizeof(T));
+		this->read_raw(reinterpret_cast<std::byte*>(&obj), sizeof(T));
 
 		if constexpr (sizeof(T) > 1) {
 			if constexpr (std::endian::native == std::endian::little) {
@@ -322,17 +310,17 @@ public:
 			}
 		}
 
-		return this;
+		return *this;
 	}
 
 	template<BufferStreamPODType T>
 	BufferStreamReadOnly& operator>>(T& obj) {
-		return *this->read(obj);
+		return this->read(obj);
 	}
 
 	/// Read an array from the buffer stream.
 	template<BufferStreamPODType T, std::uint64_t N>
-	BufferStreamReadOnly* read(T(&obj)[N]) {
+	BufferStreamReadOnly& read(T(&obj)[N]) {
 
 		if (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
 			this->read_raw(reinterpret_cast<std::byte*>(&obj), sizeof(T) * N); // If the endianess matches and we're reading a POD type we can cast the raw data onto the array, saving a lot of time.
@@ -342,62 +330,69 @@ public:
 				this->read(obj[i]);
 			}
 		}
-		return this;
+		return *this;
 	}
 
 	template<BufferStreamPODType T, std::uint64_t N>
 	BufferStreamReadOnly& operator>>(T(&obj)[N]) {
-		return *this->read(obj);
+		return this->read(obj);
 	}
 
 	/// Read a 2D array from the stream.
 	template<BufferStreamPODType T, std::uint64_t M, std::uint64_t N>
-	BufferStreamReadOnly* read(T(&obj)[M][N]) {
+	BufferStreamReadOnly& read(T(&obj)[M][N]) {
 		for (std::uint64_t i = 0; i < M; i++) {
 			for (std::uint64_t j = 0; j < N; j++) {
 				this->read(obj[i][j]);
 			}
 		}
-		return this;
+		return *this;
 	}
 
 	template<BufferStreamPODType T, std::uint64_t M, std::uint64_t N>
 	BufferStreamReadOnly& operator>>(T(&obj)[M][N]) {
-		return *this->read(obj);
+		return this->read(obj);
 	}
 
 	/// Read an std::array from the stream.
 	template<BufferStreamPODType T, std::uint64_t N>
-	BufferStreamReadOnly* read(std::array<T, N>& obj) {
+	BufferStreamReadOnly& read(std::array<T, N>& obj) {
 
-		if constexpr (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
+		if (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
 			this->read_raw(reinterpret_cast<std::byte*>(obj.data()), sizeof(T) * N);
 		} else {
 			for (std::uint64_t i = 0; i < N; i++) {
 				this->read(obj[i]);
 			}
 		}
-		return this;
+		return *this;
 	}
 
 	template<BufferStreamPODType T, std::uint64_t N>
 	BufferStreamReadOnly& operator>>(std::array<T, N>& obj) {
-		return *this->read(obj);
+		return this->read(obj);
 	}
 
 	/// Read a possibly non contigous resizable container from the stream.
 	/// @param n The amount of elements to read
 	template<BufferStreamPossiblyNonContiguousResizableContainer T>
-	BufferStreamReadOnly* read(T& obj, std::uint64_t n) {
+	BufferStreamReadOnly& read(T& obj, std::uint64_t n) {
 
 		obj.clear();
 		if (!n) {
-			return this;
+			return *this;
 		}
+		if constexpr (BufferStreamPODByteType<typename T::value_type> && BufferStreamResizableContiguousContainer<T>) {
+			if (ENDIAN_MATCH) {
+				obj.resize(n);
+				this->read_raw(reinterpret_cast<std::byte*>(obj.data()), sizeof(typename T::value_type) * n);
+			} else {
+				for (std::uint64_t i = 0; i < n; i++) {
+					obj.emplace_back();
+					this->read<typename T::value_type>(obj.back());
+				}
+			}
 
-		if (BufferStreamPODByteType<typename T::value_type> && BufferStreamResizableContiguousContainer<T> && ENDIAN_MATCH) {
-			obj.resize(n);
-			this->read_raw(reinterpret_cast<std::byte*>(obj.data()), sizeof(T) * n);
 		} else {
 			// BufferStreamPossiblyNonContiguousResizableContainer doesn't guarantee T::reserve(std::uint64_t) exists!
 			if constexpr (requires([[maybe_unused]] T& t) {
@@ -410,111 +405,114 @@ public:
 				this->read<typename T::value_type>(obj.back());
 			}
 		}
-		return this;
-	}
-
-	/*
-	 * What? So we're just disregarding the design philosophy?
-	 *
-	template<BufferStreamPossiblyNonContiguousResizableContainer T>
-	BufferStreamReadOnly& operator>>(T& obj) {
-		obj.push_back(this->read<typename T::value_type>());
-
 		return *this;
 	}
-	*/
+
+
+	//template<BufferStreamPossiblyNonContiguousResizableContainer T>
+	//BufferStreamReadOnly& operator>>(T& obj) {
+	//	obj.push_back(this->read<typename T::value_type>());
+	//
+	//	return *this;
+	//}
+
 
 	template<BufferStreamPossiblyNonContiguousResizableContainer T>
 	BufferStreamReadOnly& operator>>(T& obj) {
-		return *this->read(obj);
+		return this->read(obj);
 	}
 
 	/// Read a (heap-like) C-like style array of objects from the stream.
 	/// @param n The amount of objects to read.
 	template<BufferStreamPODType T>
-	BufferStreamReadOnly* read(T* obj, std::uint64_t n) {
+	BufferStreamReadOnly& read(T* obj, std::uint64_t n) {
 		if (!n) {
-			return this;
+			return *this;
 		}
 
-		if constexpr (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
+		if (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
 			this->read_raw(reinterpret_cast<std::byte*>(obj), sizeof(T) * n);
 		} else {
 			for (std::uint64_t i = 0; i < n; i++) {
 				obj[i] = this->read<T>();
 			}
 		}
-		return this;
+		return *this;
 	}
 
 	/// Read a span from the buffer. This reads the span's size of data.
 	template<BufferStreamPODType T>
-	BufferStreamReadOnly* read(std::span<T>& obj) {
+	BufferStreamReadOnly& read(std::span<T>& obj) {
 		if (obj.empty()) {
-			return this;
+			return *this;
 		}
 
-		if constexpr (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
+		if (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
 			this->read_raw(reinterpret_cast<std::byte*>(obj.data()), sizeof(T) * obj.size());
 		} else {
 			for (decltype(obj.size()) i = 0; i < obj.size(); ++i) {
 				obj[i] = this->read<T>();
 			}
 		}
-		return this;
+		return *this;
 	}
 
 	template<BufferStreamPODType T>
 	BufferStreamReadOnly& operator>>(std::span<T>& obj) {
-		return *this->read(obj);
+		return this->read(obj);
 	}
 
 	/// Read a span from the buffer.
 	/// @param n The length of the span.
 	template<BufferStreamPODType T>
-	BufferStreamReadOnly* read(std::span<T>& obj, std::uint64_t n) {
+	BufferStreamReadOnly& read(std::span<T>& obj, std::uint64_t n) {
 		if (!n) {
-			return this;
+			return *this;
 		}
 
-		if constexpr (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
-			this->read_raw(reinterpret_cast<std::byte*>(obj.data()), sizeof(T) * obj.size());
+		if (obj.empty()) {
+			obj = std::span<T>{reinterpret_cast<T*>(this->buffer_view(sizeof(T) * n)), n};
+			this->bufferPos += sizeof(T) * n;
 		} else {
-			for (std::uint64_t i = 0; i < n; i++) {
-				obj[i] = this->read<T>();
+			if (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
+				this->read_raw(reinterpret_cast<std::byte*>(obj.data()), sizeof(T) * obj.size());
+			} else {
+				for (std::uint64_t i = 0; i < n; i++) {
+					obj[i] = this->read<T>();
+				}
 			}
 		}
-
-		return this;
+		return *this;
 	}
 
 	/// Read a null terminated string from the buffer.
-	BufferStreamReadOnly* read(std::string& obj) {
+	BufferStreamReadOnly& read(std::string& obj) {
 		obj.clear();
 		char temp = '\0';
 		do {
 			this->read<char>(temp);
 			obj += temp;
 		} while (temp != '\0');
-		return this;
+		return *this;
 	}
 
 	BufferStreamReadOnly& operator>>(std::string& obj) {
-		return *this->read(obj);
+		return this->read(obj);
 	}
 
 	/// Read a string from the stream.
 	/// @param n Maximum amount of characters to read
 	/// @param stopOnNullTerminator Determines if the reading stops when \0 has been encountered, or continues past it and reads up until n amount of chars has been read.
-	BufferStreamReadOnly* read(std::string& obj, std::uint64_t n, bool stopOnNullTerminator = true) {
+	BufferStreamReadOnly& read(std::string& obj, std::uint64_t n, bool stopOnNullTerminator = true) {
 
 		obj.clear();
 		if (!n) {
-			return this;
+			return *this;
 		}
 
 		obj.reserve(n);
 		if (!stopOnNullTerminator && ENDIAN_MATCH) {
+			obj.resize(n, '\0');
 			this->read_raw(reinterpret_cast<std::byte*>(obj.data()), sizeof(char) * n);
 		} else {
 			for (std::uint64_t i = 0; i < n; i++) {
@@ -522,13 +520,15 @@ public:
 				this->read<char>(temp);
 				if (temp == '\0' && stopOnNullTerminator) {
 					// Read the required number of characters and exit
-					this->skip<char>(n - i - 1);
+					// EndereK: Why? Wouldn't it make more sense to move this to where the next data structure begins?
+					//this->skip<char>(n - i - 1);
+					this->skip<char>(-1);
 					break;
 				}
 				obj += temp;
 			}
 		}
-		return this;
+		return *this;
 	}
 
 	/// Retrieve the byte at a given position.
@@ -552,7 +552,7 @@ public:
 	template<BufferStreamPODType T>
 	[[nodiscard]] T at(std::int64_t offset, std::ios::seekdir offsetFrom = std::ios::beg) {
 		const std::uint64_t pos = this->tell();
-		const T val = this->seek(offset, offsetFrom)->read<T>();
+		const T val = this->seek(offset, offsetFrom).read<T>();
 		this->seek(pos);
 		return val;
 	}
@@ -563,7 +563,8 @@ public:
 	template<BufferStreamPODType T, std::uint64_t N>
 	[[nodiscard]] std::array<T, N> at(std::int64_t offset, std::ios::seekdir offsetFrom = std::ios::beg) {
 		const std::uint64_t pos = this->tell();
-		const std::array<T, N> val = this->seek(offset, offsetFrom)->read<T, N>();
+		std::array<T, N> val{};
+		this->seek(offset, offsetFrom).read(val);
 		this->seek(pos);
 		return val;
 	}
@@ -577,7 +578,7 @@ public:
 	[[nodiscard]] T at(std::uint64_t n, std::int64_t offset, std::ios::seekdir offsetFrom = std::ios::beg) {
 		const std::uint64_t pos = this->tell();
 		T val;
-		this->seek(offset, offsetFrom)->read<T>(val, n);
+		this->seek(offset, offsetFrom).read<T>(val, n);
 		this->seek(pos);
 		return val;
 	}
@@ -591,7 +592,7 @@ public:
 	[[nodiscard]] std::span<T> at_span(std::uint64_t n, std::int64_t offset, std::ios::seekdir offsetFrom = std::ios::beg) {
 		const std::uint64_t pos = this->tell();
 		std::span<T> val;
-		this->seek(offset, offsetFrom)->read<std::span<T>>(val, n);
+		this->seek(offset, offsetFrom).read<std::span<T>>(val, n);
 		this->seek(pos);
 		return val;
 	}
@@ -602,7 +603,7 @@ public:
 	[[nodiscard]] std::string at_string(std::int64_t offset, std::ios::seekdir offsetFrom = std::ios::beg) {
 		const std::uint64_t pos = this->tell();
 		std::string val;
-		this->seek(offset, offsetFrom)->read(val);
+		this->seek(offset, offsetFrom).read(val);
 		this->seek(pos);
 		return val;
 	}
@@ -615,7 +616,7 @@ public:
 	[[nodiscard]] std::string at_string(std::uint64_t n, bool stopOnNullTerminator, std::int64_t offset, std::ios::seekdir offsetFrom = std::ios::beg) {
 		const std::uint64_t pos = this->tell();
 		std::string val;
-		this->seek(offset, offsetFrom)->read(val, n, stopOnNullTerminator);
+		this->seek(offset, offsetFrom).read(val, n, stopOnNullTerminator);
 		this->seek(pos);
 		return val;
 	}
@@ -627,7 +628,7 @@ public:
 	[[nodiscard]] std::array<std::byte, L> at_bytes(std::int64_t offset, std::ios::seekdir offsetFrom = std::ios::beg) {
 		const std::uint64_t pos = this->tell();
 		std::array<std::byte, L> val;
-		this->seek(offset, offsetFrom)->read<std::byte, L>(val);
+		this->seek(offset, offsetFrom).read<std::byte, L>(val);
 		this->seek(pos);
 		return val;
 	}
@@ -639,7 +640,7 @@ public:
 	[[nodiscard]] std::vector<std::byte> at_bytes(std::uint64_t length, std::int64_t offset, std::ios::seekdir offsetFrom = std::ios::beg) {
 		const std::uint64_t pos = this->tell();
 		std::vector<std::byte> val;
-		this->seek(offset, offsetFrom)->read<std::vector<std::byte>>(val, length);
+		this->seek(offset, offsetFrom).read<std::vector<std::byte>>(val, length);
 		this->seek(pos);
 		return val;
 	}
@@ -651,6 +652,13 @@ public:
 	template<BufferStreamPODType T>
 	[[nodiscard]] T peek() {
 		return this->at<T>(0, std::ios::cur);
+	}
+
+	template<typename T>
+	T read() {
+		T a{};
+		this->read<T>(a);
+		return a;
 	}
 
 	template<BufferStreamPODType T>
