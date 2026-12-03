@@ -110,6 +110,9 @@ protected:
 	}
 
 	[[nodiscard]] virtual std::byte* buffer_view(const std::uint64_t size) const {
+
+		assert(!this->heap && "BufferStreamReadOnly that owns it's data cannot ensure buffer view validity! (Pointers get invalidated on buffer resize!)");
+
 		if (this->useExceptions && this->bufferPos + size > this->bufferLen) {
 			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
 		}

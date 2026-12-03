@@ -1046,5 +1046,84 @@ TEST(FileStream, read_from_file) {
 
 		EXPECT_STREQ(A.c_str(), "TestString");
 	}
+	{
+		//std::span<char> A{};
+		//stream.read(A, 11); // Expect an assert failure
+		// Span casting is unavailable due to fstream not having a continous buffer.
+		// You should create a span with another location, and then you can pass it on so FileStream can read data into it.
+	}
+}
+
+TEST(BufferStream, read_c_array_ref_ownership) {
+	{
+		POD podArray[] = {{10, 42}, {20, 84}};
+		BufferStream stream{podArray, true};
+
+		POD read[] = {{0, 0}, {0, 0}};
+		stream.read(read);
+		EXPECT_EQ(read[0].x, 10);
+		EXPECT_EQ(read[0].y, 42);
+		EXPECT_EQ(read[1].x, 20);
+		EXPECT_EQ(read[1].y, 84);
+	}
+	{
+		POD podArray[2] = {{10, 42}, {20, 84}};
+		BufferStream stream{podArray, true};
+
+		POD read[2] = {{0, 0}, {0, 0}};
+		stream >> read;
+		EXPECT_EQ(read[0].x, 10);
+		EXPECT_EQ(read[0].y, 42);
+		EXPECT_EQ(read[1].x, 20);
+		EXPECT_EQ(read[1].y, 84);
+	}
+	{
+		POD podArray[1][2] = {{{10, 42}, {20, 84}}};
+		BufferStream stream{podArray, true};
+
+		POD read[1][2] = {{{10, 42}, {20, 84}}};
+		stream.read(read);
+		EXPECT_EQ(read[0][0].x, 10);
+		EXPECT_EQ(read[0][0].y, 42);
+		EXPECT_EQ(read[0][1].x, 20);
+		EXPECT_EQ(read[0][1].y, 84);
+	}
+	{
+		POD podArray[1][2] = {{{10, 42}, {20, 84}}};
+		BufferStream stream{podArray, true};
+
+		POD read[1][2] = {{{10, 42}, {20, 84}}};
+		stream >> read;
+		EXPECT_EQ(read[0][0].x, 10);
+		EXPECT_EQ(read[0][0].y, 42);
+		EXPECT_EQ(read[0][1].x, 20);
+		EXPECT_EQ(read[0][1].y, 84);
+	}
+}
+
+
+TEST(BufferStream, resizing) {
+	std::string A = {'L', 'i', 't', 'e', 'r', 'k', 'a', ' ', 'A', ' '};
+
+	BufferStream stream{A, true};
+
+	EXPECT_EQ(A.size(), 10);
+	EXPECT_EQ(stream.size(), 10);
+
+	stream.seek(10);
+
+	stream.write({'L', 'i', 't', 'e', 'r', 'k', 'a', ' ', 'G', ' '});
+
+	EXPECT_EQ(A.size(), 10);
+	EXPECT_EQ(stream.size(), 20);
+
+	stream.write("Literka H jak AGH!");
+
+	EXPECT_EQ(stream.size(), 40);
+
+	stream.seek(0);
+	stream.read(A);
+
+	EXPECT_STREQ(A.c_str(), "Literka A Literka G Literka H jak AGH!");
 
 }

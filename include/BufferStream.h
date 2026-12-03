@@ -28,7 +28,7 @@ protected:
 	/// Expands the buffer to fit more elements.
 	[[nodiscard]] virtual bool resize_buffer(std::uint64_t newLen) {
 		if (this->heap) { // We own the data, we can resize the buffer
-			auto* new_buffer = new std::byte[this->bufferLen * 2];
+			auto* new_buffer = new std::byte[this->bufferLen * 2]; // Heap allocs are pretty expensive especially with memory copying. We're going to disregard newlen and always resize exponentially.
 			std::memcpy(new_buffer, this->buffer, this->bufferLen);
 			this->bufferLen *= 2;
 			delete [] this->buffer;
