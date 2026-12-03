@@ -91,7 +91,6 @@ protected:
 	bool heap; // If buffer is a heap object owned by us.
 
 
-	/// Read a byte array.
 	virtual BufferStreamReadOnly& read_raw(std::byte* obj, const std::uint64_t size) {
 		if (this->useExceptions && this->bufferPos + size > this->bufferLen) {
 			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
@@ -118,6 +117,17 @@ protected:
 		return this->buffer + this->bufferPos;
 	}
 
+	/// New buffer, only meant to be called from derived classes that have write abilities
+	BufferStreamReadOnly(std::uint64_t size):
+		bufferLen(size),
+		bufferPos(0),
+		useExceptions(true),
+		bigEndian(false),
+		heap(true) {
+
+		this->buffer = new std::byte[size];
+	}
+
 public:
     virtual ~BufferStreamReadOnly() {
 	    if (this->heap) {
@@ -126,7 +136,7 @@ public:
     };
 
     /// Create by passing a pointer to raw data.
-	/// @param buffer The underlaying data that we'll be reading from
+	/// @param buffer The underlaying data that we'll be reading from. If buffer == nullptr and copy_data == true then this creates a new buffer of the specified length. Useless in BufferStreamReadOnly, but useful in BufferStream.
 	/// @param bufferLen_ The length of that buffer
 	/// @param copy_data Whether to copy the underlaying data or not. Useful for when you cannot guarantee the data will always exist in the lifetime of this buffer.
 	template<BufferStreamPODType T>
@@ -142,6 +152,7 @@ public:
 		} else {
 			this->buffer = new std::byte[this->bufferLen];
 			this->heap = true;
+			assert(buffer != nullptr);
 			std::memcpy(this->buffer, buffer, bufferLen_);
 		}
 
@@ -187,7 +198,7 @@ public:
 		return this->buffer;
 	}
 
-	[[nodiscard]] std::uint64_t tell() const {
+	[[nodiscard]] virtual std::uint64_t tell() const {
 		return this->bufferPos;
 	}
 
@@ -218,7 +229,7 @@ public:
 	/// Moves the pointer to the specified offset.
 	/// @param offset The offset from the start/current/end
 	/// @param offsetFrom Where the offset is applied from: start / current / end. If "end" is selected, the offset will be applied in the reverse direction.
-	BufferStreamReadOnly& seek(std::int64_t offset, std::ios::seekdir offsetFrom) {
+	virtual BufferStreamReadOnly& seek(std::int64_t offset, std::ios::seekdir offsetFrom) {
 		switch (offsetFrom) {
 			case std::ios::beg:
 				if (this->useExceptions && (std::cmp_greater(offset, this->bufferLen) || offset < 0)) {
@@ -245,7 +256,7 @@ public:
 	}
 
 	/// Moves the pointer to the specified offset.
-	BufferStreamReadOnly& seek(std::uint64_t offset) {
+	virtual BufferStreamReadOnly& seek(std::uint64_t offset) {
 		if (this->useExceptions && offset > this->bufferLen) {
 			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
 		}
@@ -472,7 +483,7 @@ public:
 
 		if (obj.empty()) {
 			obj = std::span<T>{reinterpret_cast<T*>(this->buffer_view(sizeof(T) * n)), n};
-			this->bufferPos += sizeof(T) * n;
+			this->skip<T>(n);
 		} else {
 			if (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
 				this->read_raw(reinterpret_cast<std::byte*>(obj.data()), sizeof(T) * obj.size());
@@ -537,7 +548,7 @@ public:
 			case std::ios::beg:
 				return this->byte_at(offset);
 			case std::ios::cur:
-				return this->byte_at(this->bufferPos + offset);
+				return this->byte_at(this->tell() + offset);
 			case std::ios::end:
 				return this->byte_at(this->bufferLen - offset);
 			default:

@@ -4,7 +4,7 @@
 
 #include <BufferStreamReadOnly.h>
 #include <BufferStream.h>
-//#include <FileStream.h>
+#include <FileStream.h>
 
 struct POD {
 	int x;
@@ -992,3 +992,59 @@ TEST(BufferStream, peek_read_only) {
 	EXPECT_EQ(stream.seek(2).peek<char>(), 'l');
 }
 */
+
+TEST(FileStream, save_to_file) {
+	FileStream stream{"./test.bin", FileStream::OPT_WRITE};
+
+	stream.write("TestString");
+	stream.write(512);
+	std::array<double, 10> arr{3.14, 2.71, 6.28, 10, 20, 0.5, 8.31, 1.6, 9, 10};
+	stream.write(arr);
+
+	EXPECT_EQ(std::filesystem::file_size("./test.bin"), 95);
+}
+
+TEST(FileStream, read_from_file) {
+	FileStream stream{"./test.bin", FileStream::OPT_READ};
+
+	{
+		std::string read;
+		stream.read(read);
+		EXPECT_STREQ(read.c_str(), "TestString");
+	}
+	{
+		int a;
+		stream.read(a);
+		EXPECT_EQ(a, 512);
+	}
+	{
+		std::array<double, 10> arr;
+		stream.read(arr);
+		EXPECT_DOUBLE_EQ(arr[0], 3.14);
+		EXPECT_DOUBLE_EQ(arr[1], 2.71);
+		EXPECT_DOUBLE_EQ(arr[2], 6.28);
+		EXPECT_DOUBLE_EQ(arr[3], 10);
+		EXPECT_DOUBLE_EQ(arr[4], 20);
+		EXPECT_DOUBLE_EQ(arr[5], 0.5);
+		EXPECT_DOUBLE_EQ(arr[6], 8.31);
+		EXPECT_DOUBLE_EQ(arr[7], 1.6);
+		EXPECT_DOUBLE_EQ(arr[8], 9);
+		EXPECT_DOUBLE_EQ(arr[9], 10);
+	}
+	{
+		stream.seek(0);
+		std::string read;
+		stream.read(read);
+		EXPECT_STREQ(read.c_str(), "TestString");
+	}
+	{
+		stream.seek(0);
+		std::string A;
+		A.resize(15);
+		std::span<char, 11> {A.data(), 11};
+		stream.read(A);
+
+		EXPECT_STREQ(A.c_str(), "TestString");
+	}
+
+}

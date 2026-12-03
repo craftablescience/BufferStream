@@ -14,7 +14,7 @@ class BufferStream : public BufferStreamReadOnly {
 protected:
 	// We're using the default read method
 
-	virtual BufferStream* write_raw(const std::byte* obj, const std::uint64_t size) {
+	virtual BufferStream& write_raw(const std::byte* obj, const std::uint64_t size) {
 		if (this->bufferPos + size > this->bufferLen && !this->resize_buffer(this->bufferPos + size) && this->useExceptions) {
 			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_WRITE_ERROR_MESSAGE};
 		}
@@ -22,7 +22,7 @@ protected:
 		std::memcpy(this->buffer + this->bufferPos, obj, size);
 		this->bufferPos += size;
 
-		return this;
+		return *this;
 	}
 
 	/// Expands the buffer to fit more elements.
@@ -46,6 +46,14 @@ protected:
 
 public:
 	using ResizeCallback = std::function<std::byte*(BufferStream* stream, std::uint64_t newLen)>;
+
+	/// Create a new buffer
+	/// @param size - Preallocate space for this amount of bytes.
+	BufferStream(std::uint64_t size = 1):
+		BufferStreamReadOnly(size > 0 ? size : 1),
+		bufferResizeCallback(ResizeCallback{nullptr}) { // No need for a resize callback, we're owning the data.
+
+	}
 
 	/// Create by passing a pointer to a data structure.
 	/// @tparam T The type of the data buffer references, no need to specify manually.
