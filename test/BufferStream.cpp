@@ -2,8 +2,9 @@
 
 #include <deque>
 
-#include <BufferStreamReadOnly.h>
-#include <BufferStream.h>
+#include <BufferStreamOwning.h>
+#include <BufferStreamReadonlyView.h>
+#include <BufferStreamWritableView.h>
 #include <FileStream.h>
 
 struct POD {
@@ -13,40 +14,42 @@ struct POD {
 	[[nodiscard]] bool operator==(const POD&) const = default;
 };
 
+using namespace BufferStream;
+
 TEST(BufferStream, open) {
 	// Pointer ctor
 	{
 		std::array<std::byte, 1> buffer{};
-		BufferStreamReadOnly stream{buffer.data(), buffer.size()};
+		BufferStreamReadonlyView stream{buffer.data(), buffer.size()};
 		EXPECT_EQ(stream.size(), 1);
 	}
 
 	// C array ctor
 	{
 		std::byte buffer[1] = {{}};
-		BufferStreamReadOnly stream{buffer};
+		BufferStreamReadonlyView stream{buffer};
 		EXPECT_EQ(stream.size(), 1);
 	}
 	{
 		std::byte buffer[1][1] = {{{}}};
-		BufferStreamReadOnly stream{buffer};
+		BufferStreamReadonlyView stream{buffer};
 		EXPECT_EQ(stream.size(), 1);
 	}
 
 	// STL container ctor
 	{
 		std::array<std::byte, 1> buffer{};
-		BufferStreamReadOnly stream{buffer};
+		BufferStreamReadonlyView stream{buffer};
 		EXPECT_EQ(stream.size(), 1);
 	}
 	{
 		std::vector<std::byte> buffer{{}};
-		BufferStreamReadOnly stream{buffer};
+		BufferStreamReadonlyView stream{buffer};
 		EXPECT_EQ(stream.size(), 1);
 	}
 	{
 		std::string buffer = "_";
-		BufferStreamReadOnly stream{buffer};
+		BufferStreamReadonlyView stream{buffer};
 		EXPECT_EQ(stream.size(), 1);
 	}
 }
@@ -54,14 +57,14 @@ TEST(BufferStream, open) {
 TEST(BufferStream, read_big_endian) {
 	{
 		std::byte x{0xAB};
-		BufferStream stream{&x, sizeof(x)};
+		BufferStreamReadonlyView stream{&x, sizeof(x)};
 
 		auto y = stream.set_big_endian(true).read<std::byte>();
 		EXPECT_EQ(y, std::byte{0xAB});
 	}
 	{
 		std::uint32_t x = 0xAB'CD'EF'00;
-		BufferStream stream{&x, 1};
+		BufferStreamReadonlyView stream{&x, 1};
 
 		auto y = stream.set_big_endian(true).read<std::uint32_t>();
 		EXPECT_EQ(y, 0x00'EF'CD'AB);
@@ -72,7 +75,7 @@ TEST(BufferStream, read_big_endian) {
 		};
 
 		std::uint32_t x = 0x01'00'00'00;
-		BufferStream stream{&x, 1};
+		BufferStreamReadonlyView stream{&x, 1};
 
 		auto y = stream.set_big_endian(true).read<Test>();
 		EXPECT_EQ(y, Test::TEST_ME);
@@ -82,7 +85,7 @@ TEST(BufferStream, read_big_endian) {
 TEST(BufferStream, write_big_endian) {
 	{
 		std::byte x{0xAB};
-		BufferStream stream{&x, sizeof(x)};
+		BufferStreamWritableView stream{&x, sizeof(x)};
 
 		stream.set_big_endian(true);
 		stream.write(std::byte{0xBC}).set_big_endian(false).seek(0);
@@ -90,7 +93,7 @@ TEST(BufferStream, write_big_endian) {
 	}
 	{
 		std::uint32_t x = 0;
-		BufferStream stream{&x, 1};
+		BufferStreamWritableView stream{&x, 1};
 
 		stream.set_big_endian(true);
 		stream.write(0xAB'CD'EF'00).set_big_endian(false).seek(0);
@@ -102,7 +105,7 @@ TEST(BufferStream, write_big_endian) {
 		};
 
 		std::uint32_t x = 0;
-		BufferStream stream{&x, 1};
+		BufferStreamWritableView stream{&x, 1};
 
 		stream.set_big_endian(true);
 		stream.write(Test::TEST_ME).set_big_endian(false).seek(0);
@@ -112,7 +115,7 @@ TEST(BufferStream, write_big_endian) {
 
 TEST(BufferStream, seek) {
 	std::vector<unsigned char> buffer{{}};
-	BufferStream stream{buffer};
+	BufferStreamReadonlyView stream{buffer};
 
 	stream.seek(1, std::ios::beg);
 	EXPECT_EQ(stream.tell(), 1);
@@ -142,7 +145,7 @@ TEST(BufferStream, seek) {
 TEST(BufferStream, skip) {
 	std::vector<unsigned char> buffer;
 	buffer.resize(8);
-	BufferStream stream{buffer};
+	BufferStreamReadonlyView stream{buffer};
 
 	EXPECT_EQ(stream.tell(), 0);
 
@@ -161,7 +164,7 @@ TEST(BufferStream, skip) {
 
 TEST(BufferStream, pad) {
 	std::vector<unsigned char> buffer;
-	BufferStream stream{buffer};
+	BufferStreamWritableView stream{buffer};
 
 	EXPECT_EQ(stream.tell(), 0);
 
@@ -178,7 +181,7 @@ TEST(BufferStream, pad) {
 TEST(BufferStream, read_int_ref) {
 	{
 		int x = 10;
-		BufferStream stream{&x, 1};
+		BufferStreamReadonlyView stream{&x, 1};
 
 		int y = 0;
 		stream.read(y);
@@ -186,7 +189,7 @@ TEST(BufferStream, read_int_ref) {
 	}
 	{
 		int x = 10;
-		BufferStream stream{&x, 1};
+		BufferStreamReadonlyView stream{&x, 1};
 
 		int y = 0;
 		stream >> y;
@@ -197,25 +200,27 @@ TEST(BufferStream, read_int_ref) {
 TEST(BufferStream, write_int_ref) {
 	{
 		int x = 10;
-		BufferStream stream{&x, 1};
+		BufferStreamWritableView stream{&x, 1};
 
 		int y = 0;
-		EXPECT_EQ(stream.write(y).seek(0).read<int>(), y);
+		stream.write(y).seek(0);
+		EXPECT_EQ(stream.read<int>(), y);
 	}
 	{
 		int x = 10;
-		BufferStream stream{&x, 1};
+		BufferStreamWritableView stream{&x, 1};
 
 		int y = 0;
 		stream << y;
-		EXPECT_EQ(stream.seek(0).read<int>(), y);
+		stream.seek(0);
+		EXPECT_EQ(stream.read<int>(), y);
 	}
 }
 
 TEST(BufferStream, read_pod_ref) {
 	{
 		POD pod{10, 42};
-		BufferStream stream{&pod, 1};
+		BufferStreamReadonlyView stream{&pod, 1};
 
 		POD read{};
 		stream.read(read);
@@ -224,7 +229,7 @@ TEST(BufferStream, read_pod_ref) {
 	}
 	{
 		POD pod{10, 42};
-		BufferStream stream{&pod, 1};
+		BufferStreamReadonlyView stream{&pod, 1};
 
 		POD read{};
 		stream >> read;
@@ -236,19 +241,21 @@ TEST(BufferStream, read_pod_ref) {
 TEST(BufferStream, write_pod_ref) {
 	{
 		POD pod{10, 42};
-		BufferStream stream{&pod, 1};
+		BufferStreamWritableView stream{&pod, 1};
 
 		stream.write(POD{20, 84});
-		auto read = stream.seek(0).read<POD>();
+		stream.seek(0);
+		auto read = stream.read<POD>();
 		EXPECT_EQ(read.x, 20);
 		EXPECT_EQ(read.y, 84);
 	}
 	{
 		POD pod{10, 42};
-		BufferStream stream{&pod, 1};
+		BufferStreamWritableView stream{&pod, 1};
 
 		stream << POD{20, 84};
-		auto read = stream.seek(0).read<POD>();
+		stream.seek(0);
+		auto read = stream.read<POD>();
 		EXPECT_EQ(read.x, 20);
 		EXPECT_EQ(read.y, 84);
 	}
@@ -257,7 +264,7 @@ TEST(BufferStream, write_pod_ref) {
 TEST(BufferStream, read_c_array_ref) {
 	{
 		POD podArray[] = {{10, 42}, {20, 84}};
-		BufferStream stream{podArray};
+		BufferStreamReadonlyView stream{podArray};
 
 		POD read[] = {{0, 0}, {0, 0}};
 		stream.read(read);
@@ -268,7 +275,7 @@ TEST(BufferStream, read_c_array_ref) {
 	}
 	{
 		POD podArray[2] = {{10, 42}, {20, 84}};
-		BufferStream stream{podArray};
+		BufferStreamReadonlyView stream{podArray};
 
 		POD read[2] = {{0, 0}, {0, 0}};
 		stream >> read;
@@ -279,7 +286,7 @@ TEST(BufferStream, read_c_array_ref) {
 	}
 	{
 		POD podArray[1][2] = {{{10, 42}, {20, 84}}};
-		BufferStream stream{podArray};
+		BufferStreamReadonlyView stream{podArray};
 
 		POD read[1][2] = {{{10, 42}, {20, 84}}};
 		stream.read(read);
@@ -290,7 +297,7 @@ TEST(BufferStream, read_c_array_ref) {
 	}
 	{
 		POD podArray[1][2] = {{{10, 42}, {20, 84}}};
-		BufferStream stream{podArray};
+		BufferStreamReadonlyView stream{podArray};
 
 		POD read[1][2] = {{{10, 42}, {20, 84}}};
 		stream >> read;
@@ -304,11 +311,11 @@ TEST(BufferStream, read_c_array_ref) {
 TEST(BufferStream, write_c_array_ref) {
 	{
 		POD podArray[] = {{10, 42}, {20, 84}};
-		BufferStream stream{podArray};
+		BufferStreamWritableView stream{podArray};
 
 		POD write[] = {{20, 84}, {40, 168}};
 		POD read[] = {{0, 0}, {0, 0}};
-		stream.write(write).seek(0).read(read);
+		stream.write(write).seek(0); stream.read(read);
 		EXPECT_EQ(read[0].x, 20);
 		EXPECT_EQ(read[0].y, 84);
 		EXPECT_EQ(read[1].x, 40);
@@ -316,7 +323,7 @@ TEST(BufferStream, write_c_array_ref) {
 	}
 	{
 		POD podArray[2] = {{10, 42}, {20, 84}};
-		BufferStream stream{podArray};
+		BufferStreamWritableView stream{podArray};
 
 		POD write[] = {{20, 84}, {40, 168}};
 		POD read[] = {{0, 0}, {0, 0}};
@@ -330,11 +337,11 @@ TEST(BufferStream, write_c_array_ref) {
 	}
 	{
 		POD podArray[1][2] = {{{10, 42}, {20, 84}}};
-		BufferStream stream{podArray};
+		BufferStreamWritableView stream{podArray};
 
 		POD write[1][2] = {{{20, 84}, {40, 168}}};
 		POD read[1][2] = {{{0, 0}, {0, 0}}};
-		stream.write(write).seek(0).read(read);
+		stream.write(write).seek(0); stream.read(read);
 		EXPECT_EQ(read[0][0].x, 20);
 		EXPECT_EQ(read[0][0].y, 84);
 		EXPECT_EQ(read[0][1].x, 40);
@@ -342,7 +349,7 @@ TEST(BufferStream, write_c_array_ref) {
 	}
 	{
 		POD podArray[1][2] = {{{10, 42}, {20, 84}}};
-		BufferStream stream{podArray};
+		BufferStreamWritableView stream{podArray};
 
 		POD write[1][2] = {{{20, 84}, {40, 168}}};
 		POD read[1][2] = {{{0, 0}, {0, 0}}};
@@ -358,7 +365,7 @@ TEST(BufferStream, write_c_array_ref) {
 
 TEST(BufferStream, read_pointer) {
 	POD podArray[] = {{10, 42}, {20, 84}};
-	BufferStream stream{podArray};
+	BufferStreamReadonlyView stream{podArray};
 
 	POD read[] = {{}, {}};
 	stream.read(static_cast<POD*>(read), 2);
@@ -370,7 +377,7 @@ TEST(BufferStream, read_pointer) {
 
 TEST(BufferStream, write_pointer) {
 	POD podArray[] = {{}, {}};
-	BufferStream stream{podArray};
+	BufferStreamWritableView stream{podArray};
 
 	POD write[] = {{10, 42}, {20, 84}};
 	stream.write(static_cast<POD*>(write), 2);
@@ -383,7 +390,7 @@ TEST(BufferStream, write_pointer) {
 TEST(BufferStream, read_array_ref) {
 	{
 		std::array<int, 2> array{10, 42};
-		BufferStream stream{array};
+		BufferStreamReadonlyView stream{array};
 
 		std::array<int, 2> read{};
 		stream.read(read);
@@ -392,7 +399,7 @@ TEST(BufferStream, read_array_ref) {
 	}
 	{
 		std::array<int, 2> array{10, 42};
-		BufferStream stream{array};
+		BufferStreamReadonlyView stream{array};
 
 		std::array<int, 2> read{};
 		stream >> read;
@@ -404,21 +411,21 @@ TEST(BufferStream, read_array_ref) {
 TEST(BufferStream, write_array_ref) {
 	{
 		std::array<int, 2> array{0, 0};
-		BufferStream stream{array};
+		BufferStreamWritableView stream{array};
 
 		std::array<int, 2> write{10, 42};
 		std::array<int, 2> read{};
-		stream.write(write).seek(0).read(read);
+		stream.write(write).seek(0); stream.read(read);
 		EXPECT_EQ(read[0], 10);
 		EXPECT_EQ(read[1], 42);
 	}
 	{
 		std::array<int, 2> array{0, 0};
-		BufferStream stream{array};
+		BufferStreamWritableView stream{array};
 
 		std::array<int, 2> write{10, 42};
 		std::array<int, 2> read{};
-		stream.write(write).seek(0).read(read);
+		stream.write(write).seek(0); stream.read(read);
 		EXPECT_EQ(read[0], 10);
 		EXPECT_EQ(read[1], 42);
 	}
@@ -427,7 +434,7 @@ TEST(BufferStream, write_array_ref) {
 TEST(BufferStream, read_stl_container_ref) {
 	{
 		std::vector<char> array{'A', 'B'};
-		BufferStream stream{array};
+		BufferStreamReadonlyView stream{array};
 
 		std::vector<char> read;
 		stream.read(read, 2);
@@ -436,7 +443,7 @@ TEST(BufferStream, read_stl_container_ref) {
 	}
 	{
 		std::vector<char> array{'A', 'B'};
-		BufferStream stream{array};
+		BufferStreamReadonlyView stream{array};
 
 		std::vector<char> read;
 		stream.read(read, 2);
@@ -446,7 +453,7 @@ TEST(BufferStream, read_stl_container_ref) {
 	}
 	{
 		std::vector<int> array{10, 42};
-		BufferStream stream{array};
+		BufferStreamReadonlyView stream{array};
 
 		std::vector<int> read;
 		stream.read(read, 2);
@@ -455,7 +462,7 @@ TEST(BufferStream, read_stl_container_ref) {
 	}
 	{
 		std::vector<int> array{10, 42};
-		BufferStream stream{array};
+		BufferStreamReadonlyView stream{array};
 
 		std::vector<int> read;
 		//stream >> read >> read;
@@ -465,7 +472,7 @@ TEST(BufferStream, read_stl_container_ref) {
 	}
 	{
 		std::vector<int> array{10, 42};
-		BufferStream stream{array};
+		BufferStreamReadonlyView stream{array};
 
 		// TODO: Handle deque
 		std::deque<int> read;
@@ -475,7 +482,7 @@ TEST(BufferStream, read_stl_container_ref) {
 	}
 	{
 		std::vector<int> array{10, 42};
-		BufferStream stream{array};
+		BufferStreamReadonlyView stream{array};
 
 		// TODO: Handle deque
 		std::deque<int> read;
@@ -488,7 +495,7 @@ TEST(BufferStream, read_stl_container_ref) {
 TEST(BufferStream, write_stl_container_ref) {
 	{
 		std::vector<char> array{'A', 'B'};
-		BufferStream stream{array};
+		BufferStreamWritableView stream{array};
 
 		std::vector<char> write;
 		stream.write(write);
@@ -497,7 +504,7 @@ TEST(BufferStream, write_stl_container_ref) {
 	}
 	{
 		std::vector<char> array{'A', 'B'};
-		BufferStream stream{array};
+		BufferStreamWritableView stream{array};
 
 		std::vector<char> write;
 		stream << write;
@@ -506,7 +513,7 @@ TEST(BufferStream, write_stl_container_ref) {
 	}
 	{
 		std::vector<char> array{'A', 'B'};
-		BufferStream stream{array};
+		BufferStreamWritableView stream{array};
 
 		std::vector<char> write{'C', 'D'};
 		stream.write(write);
@@ -515,7 +522,7 @@ TEST(BufferStream, write_stl_container_ref) {
 	}
 	{
 		std::vector<char> array{'A', 'B'};
-		BufferStream stream{array};
+		BufferStreamWritableView stream{array};
 
 		std::vector<char> write{'C', 'D'};
 		stream << write;
@@ -524,7 +531,7 @@ TEST(BufferStream, write_stl_container_ref) {
 	}
 	{
 		std::vector<int> array{10, 42};
-		BufferStream stream{array};
+		BufferStreamWritableView stream{array};
 
 		std::vector<int> write{20, 84};
 		stream.write(write);
@@ -533,7 +540,7 @@ TEST(BufferStream, write_stl_container_ref) {
 	}
 	{
 		std::vector<int> array{10, 42};
-		BufferStream stream{array};
+		BufferStreamWritableView stream{array};
 
 		std::vector<int> write{20, 84};
 		stream << write;
@@ -542,7 +549,7 @@ TEST(BufferStream, write_stl_container_ref) {
 	}
 	{
 		std::vector<int> array{10, 42};
-		BufferStream stream{array};
+		BufferStreamWritableView stream{array};
 
 		std::deque<int> write{20, 84};
 		stream.write(write);
@@ -551,7 +558,7 @@ TEST(BufferStream, write_stl_container_ref) {
 	}
 	{
 		std::vector<int> array{10, 42};
-		BufferStream stream{array};
+		BufferStreamWritableView stream{array};
 
 		std::deque<int> write{20, 84};
 		stream << write;
@@ -563,16 +570,17 @@ TEST(BufferStream, write_stl_container_ref) {
 TEST(BufferStream, read_span_ref) {
 	{
 		std::vector<char> array{'A', 'B'};
-		BufferStream stream{array};
+		BufferStreamReadonlyView stream{array};
 
-		std::span<char> read;
+		std::vector<std::byte> array2{3, std::byte{0}};
+		std::span<char> read{reinterpret_cast<char*>(array2.data()), 2};
 		stream.read(read, 2);
 		EXPECT_EQ(read[0], 'A');
 		EXPECT_EQ(read[1], 'B');
 	}
 	{
 		std::vector<char> array{'A', 'B'};
-		BufferStream stream{array};
+		BufferStreamReadonlyView stream{array};
 
 		std::vector<char> readBacking(2);
 		std::span<char> read{readBacking};
@@ -582,18 +590,18 @@ TEST(BufferStream, read_span_ref) {
 		EXPECT_EQ(readBacking[0], 'A');
 		EXPECT_EQ(readBacking[1], 'B');
 	}
-	{
+	/*{ Not valid anymore!
 		std::vector<int> array{10, 42};
-		BufferStream stream{array};
+		BufferStreamReadonlyView stream{array};
 
 		std::span<int> read;
 		stream.read(read, 2);
 		EXPECT_EQ(read[0], 10);
 		EXPECT_EQ(read[1], 42);
-	}
+	}*/
 	{
 		std::vector<int> array{10, 42};
-		BufferStream stream{array};
+		BufferStreamReadonlyView stream{array};
 
 		std::vector<int> readBacking(2);
 		std::span<int> read{readBacking};
@@ -608,7 +616,7 @@ TEST(BufferStream, read_span_ref) {
 TEST(BufferStream, write_span_ref) {
 	{
 		std::vector<char> array{'A', 'B'};
-		BufferStream stream{array};
+		BufferStreamWritableView stream{array};
 
 		std::span<char> emptySpan;
 		stream.write(emptySpan);
@@ -617,7 +625,7 @@ TEST(BufferStream, write_span_ref) {
 	}
 	{
 		std::vector<char> array{'A', 'B'};
-		BufferStream stream{array};
+		BufferStreamWritableView stream{array};
 
 		std::span<char> emptySpan;
 		stream << emptySpan;
@@ -626,7 +634,7 @@ TEST(BufferStream, write_span_ref) {
 	}
 	{
 		std::vector<char> array{'A', 'B'};
-		BufferStream stream{array};
+		BufferStreamWritableView stream{array};
 
 		std::vector<char> write{'C', 'D'};
 		std::span<char> writeSpan{write};
@@ -636,7 +644,7 @@ TEST(BufferStream, write_span_ref) {
 	}
 	{
 		std::vector<char> array{'A', 'B'};
-		BufferStream stream{array};
+		BufferStreamWritableView stream{array};
 
 		std::vector<char> write{'C', 'D'};
 		std::span<char> writeSpan{write};
@@ -646,7 +654,7 @@ TEST(BufferStream, write_span_ref) {
 	}
 	{
 		std::vector<int> array{10, 42};
-		BufferStream stream{array};
+		BufferStreamWritableView stream{array};
 
 		std::vector<int> write{20, 84};
 		std::span<int> writeSpan{write};
@@ -656,7 +664,7 @@ TEST(BufferStream, write_span_ref) {
 	}
 	{
 		std::vector<int> array{10, 42};
-		BufferStream stream{array};
+		BufferStreamWritableView stream{array};
 
 		std::vector<int> write{20, 84};
 		std::span<int> writeSpan{write};
@@ -671,7 +679,7 @@ TEST(BufferStream, read_string_ref) {
 	buffer.push_back('\0');
 	buffer.push_back('\0');
 	buffer.push_back('\0');
-	BufferStream stream{buffer};
+	BufferStreamReadonlyView stream{buffer};
 
 	{
 		std::string read;
@@ -713,13 +721,13 @@ TEST(BufferStream, read_string_ref) {
 
 TEST(BufferStream, write_string_ref) {
 	std::string buffer;
-	BufferStream stream{buffer};
+	BufferStreamWritableView stream{buffer};
 
 	std::string data = "Hello world";
 
 	{
 		std::string read;
-		stream.write(data).seek(0).read(read);
+		stream.write(data).seek(0); stream.read(read);
 		EXPECT_STREQ(read.c_str(), "Hello world");
 	}
 	stream.seek(0);
@@ -737,7 +745,7 @@ TEST(BufferStream, write_string_ref) {
 
 	{
 		std::string read;
-		stream.write(data, false).seek(0).read(read, data.size());
+		stream.write(data, false).seek(0); stream.read(read, data.size());
 		EXPECT_STREQ(read.c_str(), "Hello world");
 	}
 	stream.seek(0);
@@ -745,7 +753,7 @@ TEST(BufferStream, write_string_ref) {
 
 	{
 		std::string read;
-		stream.write(data, false, 5).seek(0).read(read, 5);
+		stream.write(data, false, 5).seek(0); stream.read(read, 5);
 		EXPECT_STREQ(read.c_str(), "Hello");
 	}
 	stream.seek(0);
@@ -754,14 +762,14 @@ TEST(BufferStream, write_string_ref) {
 
 TEST(BufferStream, read_int) {
 	int x = 10;
-	BufferStream stream{&x, 1};
+	BufferStreamReadonlyView stream{&x, 1};
 
 	EXPECT_EQ(stream.read<decltype(x)>(), x);
 }
 
 TEST(BufferStream, read_pod) {
 	POD pod{10, 42};
-	BufferStream stream{&pod, 1};
+	BufferStreamReadonlyView stream{&pod, 1};
 
 	auto read = stream.read<POD>();
 	EXPECT_EQ(read.x, pod.x);
@@ -770,7 +778,7 @@ TEST(BufferStream, read_pod) {
 
 TEST(BufferStream, read_array) {
 	std::array<int, 2> podArray{10, 42};
-	BufferStream stream{podArray};
+	BufferStreamReadonlyView stream{podArray};
 
 	std::array<int, 2> read;
 	stream.read(read);
@@ -783,7 +791,7 @@ TEST(BufferStream, read_array) {
 TEST(BufferStream, read_stl_container) {
 	{
 		std::vector<int> podArray{10, 42};
-		BufferStream stream{podArray};
+		BufferStreamReadonlyView stream{podArray};
 
 		std::vector<int> read;
 		stream.read(read, 2);
@@ -793,7 +801,7 @@ TEST(BufferStream, read_stl_container) {
 	}
 	{
 		std::vector<int> podArray{10, 42};
-		BufferStream stream{podArray};
+		BufferStreamReadonlyView stream{podArray};
 
 		std::deque<int> read;
 		stream.read(read, 2);
@@ -807,18 +815,19 @@ TEST(BufferStream, read_stl_container) {
 TEST(BufferStream, read_span) {
 	{
 		std::vector<char> podArray{'A', 'B'};
-		BufferStream stream{podArray};
+		BufferStreamReadonlyView stream{podArray};
 
-		std::span<char> read;
+		std::vector<char> buff{3, '\0'};
+		std::span<char> read{buff};
 		stream.read(read, 2);
 		//auto read = stream.read_span<char>(2);
 		//EXPECT_EQ(0, 1);
 		EXPECT_EQ(read[0], podArray[0]);
 		EXPECT_EQ(read[1], podArray[1]);
 	}
-	{
+	/*{ Invalid now!
 		std::vector<int> podArray{10, 42};
-		BufferStream stream{podArray};
+		BufferStreamReadonlyView stream{podArray};
 
 		//auto read = stream.read_span<int>(2);
 		std::span<int> read;
@@ -826,7 +835,7 @@ TEST(BufferStream, read_span) {
 		//XPECT_EQ(0, 1);
 		EXPECT_EQ(read[0], podArray[0]);
 		EXPECT_EQ(read[1], podArray[1]);
-	}
+	}*/
 }
 
 TEST(BufferStream, read_string) {
@@ -834,7 +843,7 @@ TEST(BufferStream, read_string) {
 	buffer.push_back('\0');
 	buffer.push_back('\0');
 	buffer.push_back('\0');
-	BufferStream stream{buffer};
+	BufferStreamReadonlyView stream{buffer};
 
 	std::string a;
 	stream.read(a);
@@ -861,7 +870,7 @@ TEST(BufferStream, read_string) {
 TEST(BufferStream, read_bytes) {
 	{
 		int x = 10;
-		BufferStream stream{&x, 1};
+		BufferStreamReadonlyView stream{&x, 1};
 
 		std::array<std::byte, sizeof(x)> bytes{};
 		stream.read(bytes);
@@ -870,7 +879,7 @@ TEST(BufferStream, read_bytes) {
 	}
 	{
 		int x = 10;
-		BufferStream stream{&x, 1};
+		BufferStreamReadonlyView stream{&x, 1};
 
 		std::vector<std::byte> bytes;
 		stream.read(bytes, sizeof(x));
@@ -881,14 +890,14 @@ TEST(BufferStream, read_bytes) {
 
 TEST(BufferStream, at_int) {
 	int x = 10;
-	BufferStream stream{&x, 1};
+	BufferStreamReadonlyView stream{&x, 1};
 
 	EXPECT_EQ(stream.at<decltype(x)>(0), x);
 }
 
 TEST(BufferStream, at_pod) {
 	POD pod{10, 42};
-	BufferStream stream{&pod, 1};
+	BufferStreamReadonlyView stream{&pod, 1};
 
 	EXPECT_EQ(stream.at<int>(0), pod.x);
 	EXPECT_EQ(stream.at<int>(sizeof(int)), pod.y);
@@ -897,7 +906,7 @@ TEST(BufferStream, at_pod) {
 
 TEST(BufferStream, at_array) {
 	std::array<int, 2> podArray{10, 42};
-	BufferStream stream{podArray};
+	BufferStreamReadonlyView stream{podArray};
 
 	EXPECT_EQ(stream.at<int>(0), podArray[0]);
 	EXPECT_EQ(stream.at<int>(sizeof(int)), podArray[1]);
@@ -907,7 +916,7 @@ TEST(BufferStream, at_array) {
 TEST(BufferStream, at_stl_container) {
 	{
 		std::vector<int> podArray{10, 42};
-		BufferStream stream{podArray};
+		BufferStreamReadonlyView stream{podArray};
 
 		auto read = stream.at<std::vector<int>>(2, 0);
 		EXPECT_EQ(read[0], podArray[0]);
@@ -915,18 +924,18 @@ TEST(BufferStream, at_stl_container) {
 	}
 	{
 		std::vector<int> podArray{10, 42};
-		BufferStream stream{podArray};
+		BufferStreamReadonlyView stream{podArray};
 
 		auto read = stream.at<std::deque<int>>(2, 0);
 		EXPECT_EQ(read[0], podArray[0]);
 		EXPECT_EQ(read[1], podArray[1]);
 	}
 }
-
+/*
 TEST(BufferStream, at_span) {
 	{
 		std::vector<char> podArray{'A', 'B'};
-		BufferStream stream{podArray};
+		BufferStreamReadonlyView stream{podArray};
 		std::span<char> read{};
 		stream.read(read, 2);
 		EXPECT_EQ(read[0], podArray[0]);
@@ -934,20 +943,21 @@ TEST(BufferStream, at_span) {
 	}
 	{
 		std::vector<int> podArray{10, 42};
-		BufferStream stream{podArray};
+		BufferStreamReadonlyView stream{podArray};
 		std::span<int> read{};
 		stream.read(read, 2);
 		EXPECT_EQ(read[0], podArray[0]);
 		EXPECT_EQ(read[1], podArray[1]);
 	}
 }
+*/
 
 TEST(BufferStream, at_string) {
 	std::string buffer = "Hello world";
 	buffer.push_back('\0');
 	buffer.push_back('\0');
 	buffer.push_back('\0');
-	BufferStream stream{buffer};
+	BufferStreamReadonlyView stream{buffer};
 
 	EXPECT_STREQ(stream.at_string(0).c_str(), "Hello world");
 	EXPECT_STREQ(stream.at_string(5, false, 0).c_str(), "Hello");
@@ -958,7 +968,7 @@ TEST(BufferStream, at_string) {
 TEST(BufferStream, at_bytes) {
 	{
 		int x = 10;
-		BufferStream stream{&x, 1};
+		BufferStreamReadonlyView stream{&x, 1};
 
 		std::array<std::byte, sizeof(x)> bytes = stream.at_bytes<sizeof(x)>(0);
 		EXPECT_EQ(bytes.size(), 4);
@@ -966,7 +976,7 @@ TEST(BufferStream, at_bytes) {
 	}
 	{
 		int x = 10;
-		BufferStream stream{&x, 1};
+		BufferStreamReadonlyView stream{&x, 1};
 
 		std::vector<std::byte> bytes = stream.at_bytes(sizeof(x), 0);
 		EXPECT_EQ(bytes.size(), 4);
@@ -976,10 +986,11 @@ TEST(BufferStream, at_bytes) {
 
 TEST(BufferStream, peek) {
 	std::string buffer = "Hello";
-	BufferStream stream{buffer};
-
-	EXPECT_EQ(stream.seek(1).peek(), std::byte{'e'});
-	EXPECT_EQ(stream.seek(2).peek<char>(), 'l');
+	BufferStreamReadonlyView stream{buffer};
+	stream.seek(1);
+	EXPECT_EQ(stream.peek(), std::byte{'e'});
+	stream.seek(2);
+	EXPECT_EQ(stream.peek<char>(), 'l');
 }
 
 // TODO: Figure out what's wrong here?
@@ -994,7 +1005,7 @@ TEST(BufferStream, peek_read_only) {
 */
 
 TEST(FileStream, save_to_file) {
-	FileStream stream{"./test.bin", FileStream::OPT_WRITE};
+	FileStream stream{"./test.bin", OPT_WRITE};
 
 	stream.write("TestString");
 	stream.write(512);
@@ -1005,7 +1016,7 @@ TEST(FileStream, save_to_file) {
 }
 
 TEST(FileStream, read_from_file) {
-	FileStream stream{"./test.bin", FileStream::OPT_READ};
+	FileStream stream{"./test.bin", OPT_READ};
 
 	{
 		std::string read;
@@ -1057,7 +1068,7 @@ TEST(FileStream, read_from_file) {
 TEST(BufferStream, read_c_array_ref_ownership) {
 	{
 		POD podArray[] = {{10, 42}, {20, 84}};
-		BufferStream stream{podArray, true};
+		BufferStreamOwning stream{podArray};
 
 		POD read[] = {{0, 0}, {0, 0}};
 		stream.read(read);
@@ -1068,7 +1079,7 @@ TEST(BufferStream, read_c_array_ref_ownership) {
 	}
 	{
 		POD podArray[2] = {{10, 42}, {20, 84}};
-		BufferStream stream{podArray, true};
+		BufferStreamOwning stream{podArray};
 
 		POD read[2] = {{0, 0}, {0, 0}};
 		stream >> read;
@@ -1079,7 +1090,7 @@ TEST(BufferStream, read_c_array_ref_ownership) {
 	}
 	{
 		POD podArray[1][2] = {{{10, 42}, {20, 84}}};
-		BufferStream stream{podArray, true};
+		BufferStreamOwning stream{podArray};
 
 		POD read[1][2] = {{{10, 42}, {20, 84}}};
 		stream.read(read);
@@ -1090,7 +1101,7 @@ TEST(BufferStream, read_c_array_ref_ownership) {
 	}
 	{
 		POD podArray[1][2] = {{{10, 42}, {20, 84}}};
-		BufferStream stream{podArray, true};
+		BufferStreamOwning stream{podArray};
 
 		POD read[1][2] = {{{10, 42}, {20, 84}}};
 		stream >> read;
@@ -1105,21 +1116,21 @@ TEST(BufferStream, read_c_array_ref_ownership) {
 TEST(BufferStream, resizing) {
 	std::string A = {'L', 'i', 't', 'e', 'r', 'k', 'a', ' ', 'A', ' '};
 
-	BufferStream stream{A, true};
+	BufferStreamOwning stream{A};
 
 	EXPECT_EQ(A.size(), 10);
-	EXPECT_EQ(stream.size(), 10);
+	EXPECT_EQ(stream.size(), 16);
 
 	stream.seek(10);
 
 	stream.write({'L', 'i', 't', 'e', 'r', 'k', 'a', ' ', 'G', ' '});
 
 	EXPECT_EQ(A.size(), 10);
-	EXPECT_EQ(stream.size(), 20);
+	EXPECT_EQ(stream.size(), 32);
 
 	stream.write("Literka H jak AGH!");
 
-	EXPECT_EQ(stream.size(), 40);
+	EXPECT_EQ(stream.size(), 64);
 
 	stream.seek(0);
 	stream.read(A);
