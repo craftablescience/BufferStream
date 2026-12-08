@@ -8,7 +8,7 @@
 #include <bit>
 #include <span>
 
-
+namespace BufferStream {
 /// Only POD types are directly readable from the stream.
 template<typename T>
 concept BufferStreamPODType = std::is_trivially_copyable_v<T> && !std::is_pointer_v<T>;
@@ -79,20 +79,20 @@ constexpr auto BUFFERSTREAM_OVERFLOW_WRITE_ERROR_MESSAGE = "Attempted to write v
 /// This is the very basic inteface that allows the reader and writer class to communicate with the buffer types.
 class buffer_interface {
 protected:
-    virtual ~buffer_interface() = default;
+	virtual ~buffer_interface() = default;
 
-    /// Whether to use exceptions or not.
-    bool useExceptions = true;
+	/// Whether to use exceptions or not.
+	bool useExceptions = true;
 
-    /// Read bytes from buffer
-    /// @param obj Where to read into
-    /// @param size How many bytes to read
-    virtual buffer_interface& read_from_buffer(std::byte* obj, std::uint64_t size) = 0;
+	/// Read bytes from buffer
+	/// @param obj Where to read into
+	/// @param size How many bytes to read
+	virtual buffer_interface& read_from_buffer(std::byte* obj, std::uint64_t size) = 0;
 
-    /// Write bytes into the buffer.
-    /// @param obj The bytes to write
-    /// @param size Size of obj, how many bytes to write
-    virtual buffer_interface& write_into_buffer(const std::byte* obj, std::uint64_t size) = 0;
+	/// Write bytes into the buffer.
+	/// @param obj The bytes to write
+	/// @param size Size of obj, how many bytes to write
+	virtual buffer_interface& write_into_buffer(const std::byte* obj, std::uint64_t size) = 0;
 
 	/// Attempt to resize the buffer.
 	/// @param newLen New length of the buffer
@@ -124,3 +124,4 @@ public:
 	/// @param offset The offset to move the cursor to.
 	virtual buffer_interface& seek(std::uint64_t offset) = 0;
 };
+}

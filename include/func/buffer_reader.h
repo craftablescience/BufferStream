@@ -7,15 +7,14 @@
 #include <array>
 
 
-
-
+namespace BufferStream {
 constexpr auto BUFFERSTREAM_BIG_ENDIAN_POD_TYPE_ERROR_MESSAGE = "Cannot change endianness of complex types!";
 
 /// A buffer representation, that has only reading abilities.
 class buffer_reader : public virtual buffer_interface {
 
 protected:
-    bool bigEndian = false;
+	bool bigEndian = false;
 
 	buffer_reader() = default;
 
@@ -456,3 +455,4 @@ public:
 #endif
 	}
 };
+}

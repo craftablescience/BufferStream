@@ -5,8 +5,9 @@
 #endif
 
 #include "buffer_types/basic_buffer_view.h"
-#include "impl/buffer_reader.h"
+#include "func/buffer_reader.h"
 
+namespace BufferStream {
 /// This buffer is a reader that views external data and treats it as a stream.
 class BufferStreamReadonlyView : public buffer_reader, public basic_buffer_view {
 
@@ -37,6 +38,7 @@ public:
     explicit BufferStreamReadonlyView(T& buffer)
             : BufferStreamReadonlyView(buffer.data(), buffer.size() * sizeof(typename T::value_type)) {}
 };
+}
 
 #ifdef _MSC_VER
 #pragma warning(pop)

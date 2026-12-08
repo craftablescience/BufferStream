@@ -5,8 +5,8 @@
 #endif
 
 #include "buffer_types/basic_buffer_view.h"
-#include "impl/buffer_writer.h"
-
+#include "func/buffer_writer.h"
+namespace  BufferStream {
 class BufferStreamWritableView : public buffer_writer, public basic_buffer_view {
 public:
     /// Create by passing a pointer to a data structure.
@@ -50,7 +50,7 @@ public:
             } : ResizeCallback{nullptr}) {}
 
 };
-
+}
 #ifdef _MSC_VER
 #pragma warning(pop)
 #endif

@@ -5,6 +5,8 @@
 #include <fstream>
 
 namespace BufferStream {
+
+constexpr auto BUFFFILESTREAM_MODE_WRITE_ERROR_MESSAGE = "Attempted to write into a file opened in read mode!";
 enum FileStreamOptions {
     OPT_READ                  = 1 << 0,
     OPT_WRITE                 = 1 << 1,
@@ -64,6 +66,9 @@ protected:
     }
 
     buffer_filestream& write_into_buffer(const std::byte* obj, const std::uint64_t size) override {
+
+        assert((this->openMode & std::ios::out) != 0 && BUFFFILESTREAM_MODE_WRITE_ERROR_MESSAGE);
+
         std::uint64_t cur_pos = file.tellp();
         if (cur_pos + size > this->file_size && !this->resize_buffer(cur_pos + size) && this->useExceptions) {
             throw std::overflow_error{BUFFERSTREAM_OVERFLOW_WRITE_ERROR_MESSAGE};
@@ -75,8 +80,8 @@ protected:
         return *this;
     }
 
-    bool resize_buffer(std::uint64_t newLen) override {
-        return (this->openMode & std::ios::out) != 0 && newLen != 0;
+    bool resize_buffer(std::uint64_t) override {
+        return true;
     }
 
 public:

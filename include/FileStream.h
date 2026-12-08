@@ -5,7 +5,7 @@
 #endif
 
 #include "buffer_types/buffer_filestream.h"
-#include "impl/buffer_writer.h"
+#include "func/buffer_writer.h"
 namespace BufferStream {
 class FileStream : public buffer_writer, public buffer_filestream {
 

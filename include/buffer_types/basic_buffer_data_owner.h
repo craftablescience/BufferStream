@@ -4,6 +4,7 @@
 
 #include "basic_buffer_view.h"
 
+namespace BufferStream {
 /// This class is a branch of the basic_buffer_view, that owns the data it accesses.
 /// What this means is that on creation it will copy the data from the constructor, and it will manage it itself without a resize callback.
 class basic_buffer_data_owner : public basic_buffer_view {
@@ -16,7 +17,7 @@ protected:
     /// @param bufferLen Length of the data.
     basic_buffer_data_owner(const std::byte* buffer, std::uint64_t bufferLen):
         basic_buffer_view(nullptr, bufferLen, ResizeCallback{nullptr})
-        {
+    {
 
 
         if (bufferLen == 0) { // Create an empty buffer
@@ -47,3 +48,4 @@ protected:
     }
 
 };
+}

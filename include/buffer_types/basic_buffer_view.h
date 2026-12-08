@@ -4,6 +4,7 @@
 
 #include "buffer_types/buffer_interface.h"
 
+namespace BufferStream {
 /// Implements a buffer view, basically a window onto data that resides elsewhere.
 class basic_buffer_view : virtual public buffer_interface {
 
@@ -32,7 +33,7 @@ protected:
         bufferLen(bufferLen),
         bufferPos(0),
         resize_callback(std::move(resize_callback_))
-        {
+    {
 
     }
 
@@ -138,3 +139,4 @@ public:
         return *this;
     }
 };
+}

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "buffer_reader.h"
+
+namespace BufferStream {
 class buffer_writer : public buffer_reader {
 
 public:
@@ -247,3 +249,4 @@ public:
 	}
 
 };
+}

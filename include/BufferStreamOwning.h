@@ -6,8 +6,9 @@
 
 
 #include "buffer_types/basic_buffer_data_owner.h"
-#include "impl/buffer_writer.h"
+#include "func/buffer_writer.h"
 
+namespace BufferStream {
 class BufferStreamOwning : public buffer_writer, public basic_buffer_data_owner {
 public:
     /// Create by passing a pointer to a data structure (to copy).
@@ -49,6 +50,7 @@ public:
         this->basic_buffer_view::seek(0);
     }
 };
+}
 
 #ifdef _MSC_VER
 #pragma warning(pop)
