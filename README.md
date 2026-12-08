@@ -1,6 +1,37 @@
 # BufferStream
 A header-only C++20 library to quickly read/write objects from/to a buffer.
 
+## Short overview
+The library includes polymorphic classes that serve a purpose for reading and writing objects neatly into a buffer.
+
+Each predefined class consists of two subclasses, one that represents the actual buffer, and a second one implementing reading/writing methods.
+Both of these classes derive from the `buffer_interface` class, although it has no uses as almost all its methods are protected.
+
+In `include/` you can find already made combinations, such as BufferStreamOwning, FileStream and more;
+`include/buffer_types/` directory contains the buffer representations, and `include/func` contains the reading and writing classes - 
+implementations of the interface to manipulate the buffer.
+
+As mentioned, all of these classes are polymorphic, meaning that when implementing this library you aren't restricted to one type of the buffer class.
+For example, let's say that you are creating a function that needs to read from a buffer. In this case the most logical choice would be to
+have the `buffer_reader` (defined in `func/buffer_reader.h`) class as an argument (by reference or pointer, remember!). This way you can have any
+buffer class whether it's BufferStreamOwning or FileStream; able to be used with your function!
+
+### List of available combinations:
+- BufferStreamOwning - This is a buffer that owns the data it represents. Meaning that it will copy the data on creation
+and won't modify any objects outside. It has reading and writing abilities. 
+- BufferStreamReadonlyView - This is a buffer that has no ownership of the data it represents, it's essentially a view onto data that
+resides in another place. It only has reading abilities guaranteeing that the object it reads from will not change.
+- BufferStreamWritableView - Similar to BufferStreamReadonlyView, however:
+  - It can write to the original data where it's been created from,
+  - It accepts a callback parameter (lambda function) that allows it to resize when it runs out of space,
+  - When creating from a continous STL container, it automatically creates the resize function if `resizable` is true.
+
+- FileStream - A buffer wrapper around a file. It has reading (always) and writing (only if the file has been opened with write permissions) abilities.
+
+
+
+### 
+
 ## Usage
 
 ### Open
@@ -9,29 +40,29 @@ Create a stream from any contiguous STL type:
 ```cpp
 // Vector
 std::vector buffer<unsigned char>;
-BufferStream stream{buffer};
+BufferStreamReadonlyView stream{buffer};
 
 // String
 std::string chars;
-BufferStream stream{chars};
+BufferStreamWritableView stream{chars};
 ```
 
 Or create a stream from a C array:
 ```cpp
 // 1D
 std::byte buffer[10] {};
-BufferStream stream{buffer};
+BufferStreamOwning stream{buffer};
 
 // 2D
 std::byte buffer[1][1] {{{}}};
-BufferStream stream{buffer};
+BufferStream|...| stream{buffer};
 ```
 
 Or create a stream from a raw pointer:
 ```cpp
 std::byte* buffer = ...;
 std::uint64_t length = ...;
-BufferStream stream{buffer, length};
+BufferStream|...| stream{buffer, length};
 ```
 
 ### Read
@@ -50,32 +81,18 @@ stream.read(value);
 stream >> value;
 ```
 
-It's possible to read STL containers by value or reference:
+It's possible to read STL containers by reference:
 ```cpp
-auto ints = stream.read<int, 4>(); // std::array
-auto floats = stream.read<std::deque<float>>(4);
-
 std::vector<char> chars;
 stream.read(chars, 3);
-// The following line pushes a char to the end of chars
-stream >> chars;
 ```
 
 Strings are supported:
 ```cpp
-// Read string up to null terminator
-std::string str = stream.read_string();
-
-// Read string up to null terminator or char length
-// If null terminator is encountered, stop processing chars and skip the rest of the length of the string
-std::string str_specific_length = stream.read_string(12);
-
-// Read string up to char length, including null terminators
-std::string str_null_terms = stream.read_string(12, false);
-
 // All of those functions also work by reference
 std::string str_ref;
-stream.read(str_ref, 12);
+stream.read(str_ref, 12); // Max 12 chars, up to null terminator
+stream.read(str_ref, 12, false) // 12 Chars, skip null terminators
 
 // Equivalent to stream.read(str_ref)
 stream >> str_ref;
@@ -125,14 +142,6 @@ stream.write(str, true, 6);
 // Stream stores "Hello\0"
 ```
 
-If writing is not desired, or creating the stream with a const pointer is required,
-use the BufferStreamReadOnly class to avoid this potential impasse. It hides all
-the functions that write, allowing the code to compile alright.
-```cpp
-const std::byte* buffer = ...;
-std::uint64_t size = ...;
-BufferStreamReadOnly stream{buffer, size}; // Works!
-```
 
 ### Seek
 
@@ -174,38 +183,39 @@ stream.skip<std::uint16_t>(); // Skips 2 bytes (uint16 is 2 bytes wide)
 stream.skip<std::uint16_t>(2); // Skips 4 bytes (uint16 is 2 bytes wide)
 ```
 
-Every seek method has a corresponding unsigned variant for convenience.
-Use these methods if you are getting warnings implicitly casting a `uint64_t` to `int64_t`:
+The seek method has two overloads that treat the first argument differently:
+- `seek(std::uint64_t)` - uses the argument as an absolute position of the cursor,
+- `seek(std::int64_t, offset)` - uses the first argument as length of the offset.
 
 ```cpp
 stream.seek(-1, std::ios::cur); // Seek 1 byte backward
-stream.seek_u(1u, std::ios::cur); // Seek 1 byte forward
-
-stream.peek(-2); // Returns byte 2 bytes before the cursor
-stream.peek_u(2u); // Returns byte 2 bytes after the cursor
+stream.seek(20) // Move the cursor to the 20th byte
 
 stream.skip(-2); // Skips 2 bytes backward (equivalent to stream.seek(-2, std::ios::cur))
-stream.skip_u(2u); // Skips 2 bytes forward (equivalent to stream.seek_u(2u, std::ios::cur))
+stream.skip(2); // Skips 2 bytes forward (equivalent to stream.seek_u(2u, std::ios::cur))
 ```
 
 ### Miscellaneous
 
-Methods that accept a reference or otherwise have no useful return value may be chained:
+Methods that accept a reference or otherwise have no useful return value may be chained. However, due to polymorphism you cannot chain methods
+that would require downcasts of the polymorphic objects. Meaning e.g. you can't do `stream.read(...).write(...)`, but you can do
+`stream.write(...).read(...)`, since `buffer_writer` inherits from `buffer_reader`.
 ```cpp
 stream
-	.read(x)
-	.skip<std::uint32_t>()
-	.read(y)
-	.seek(4, std::ios::end)
-	.write(z);
+	.read(x) // Belongs to buffer_reader
+	.skip<std::uint32_t>() // buffer_reader
+	.read(y) // buffer_reader
+	.seek(4, std::ios::end) // buffer_reader
+	//.write(z); // Error
+stream.write(z);
 
 // When read or write are the only methods being called in the chain, this works too
-stream >> x >> y >> z << w;
+stream >> x >> y >> z
+stream << w;
 ```
 
-Attempting to read OOB will result in a `std::overflow_error` exception by default. If a resize
-callback is not set (it's set automatically for resizable std container types), writing OOB will
-result in this exception as well. If an exception is thrown during a call to a method on a stream,
+Attempting to read OOB will result in a `std::overflow_error` exception by default. The buffer class has no resizing capability, 
+writing OOB will result in this exception as well. If an exception is thrown during a call to a method on a stream,
 the stream state will not be modified. This behavior can be disabled:
 ```cpp
 std::vector<std::byte> buffer{{}}; // size 1
@@ -221,7 +231,7 @@ them. If they are not decomposed, the data will not be modified to fit the desir
 if exceptions are enabled `std::invalid_argument` will be thrown:
 ```cpp
 int x = 0xAB'CD'EF'00;
-BufferStream stream{reinterpret_cast<std::byte*>(&x), sizeof(int)};
+BufferStreamReadonlyView stream{reinterpret_cast<std::byte*>(&x), sizeof(int)};
 stream.set_big_endian(true);
 stream.read<int>(); // 0x00'EF'CD'AB
 
@@ -237,13 +247,11 @@ stream >> vec.x >> vec.y; // Correct
 ```
 
 When writing to a std container, the stream will automatically resize the container by
-powers of two when it needs more space. **Keep in mind if you are reading spans or views
-over the data in the stream, they will be invalidated if the container is resized!**
-Automatic resizing on writes that would otherwise exceed the capacity of the container
+powers of two when it needs more space. Automatic resizing on writes that would otherwise exceed the capacity of the container
 can be disabled by adding an argument to the constructor:
 ```cpp
 std::vector<std::byte> buffer(32);
-BufferStream stream{buffer, false};
+BufferStreamWritableView stream{buffer, false};
 ```
 
 Additionally, since the container size is adjusted by powers of two, do not treat the size
@@ -251,18 +259,18 @@ of the container as the size of the stream! When the program is finished writing
 resize the buffer to the stream's size before using it anywhere:
 ```cpp
 std::vector<std::byte> buffer;
-BufferStream stream{buffer};
+BufferStreamWritableView stream{buffer};
 ...
 // Keep in mind the stream size is measured in bytes
 buffer.resize(stream.size());
 ...
 // It may also be convenient to copy the data to a new container
-std::vector<std::byte> newData = stream.seek(0).read_bytes(stream.size());
+std::vector<std::byte> newData;
+stream.seek(0);
+stream.read(newData, stream.size());
 ```
 
-Files can be opened using the `FileStream` class. Keep in mind this was created for convenience,
-and realistically the `BufferStream` class is better for many more use cases. See the comment at
-the top of the header for a more complete list of missing features compared to `BufferStream`.
+Files can be opened using the `FileStream` class.
 ```cpp
 FileStream stream{"path/to/file.bin"};
 ```
