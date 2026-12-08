@@ -8,9 +8,19 @@ option(BUFFERSTREAM_BUILD_TESTS "Build tests" ${PROJECT_IS_TOP_LEVEL})
 
 # Create library
 add_library(${PROJECT_NAME} INTERFACE
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/BufferStream.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/BufferStreamReadOnly.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/buffer_types/basic_buffer_data_owner.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/buffer_types/basic_buffer_view.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/buffer_types/buffer_filestream.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/buffer_types/buffer_interface.h"
+
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/func/buffer_reader.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/func/buffer_writer.h"
+
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/BufferStreamOwning.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/BufferStreamReadonlyView.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/BufferStreamWritableView.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/FileStream.h"
+
 )
 
 target_include_directories(${PROJECT_NAME} INTERFACE
