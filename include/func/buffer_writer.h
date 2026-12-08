@@ -10,6 +10,9 @@ public:
 	/// @param obj The object to write.
 	template<BufferStreamPODType T>
 	buffer_writer& write(const T& obj) {
+		if (!this->test_write(sizeof(T))) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_WRITE_ERROR_MESSAGE};
+		}
 
 		if constexpr (sizeof(T) > 1) {
 			if constexpr (std::endian::native == std::endian::little) {
@@ -77,6 +80,10 @@ public:
 	/// Write an array into the buffer.
 	template<BufferStreamPODType T, std::uint64_t N>
 	buffer_writer& write(const T(&obj)[N]) {
+		if (!this->test_write(sizeof(T) * N)) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_WRITE_ERROR_MESSAGE};
+		}
+
 		if (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
 			this->write_into_buffer(reinterpret_cast<const std::byte*>(obj), sizeof(T) * N);
 		} else {
@@ -96,6 +103,9 @@ public:
 	/// Write a 2D array into the stream
 	template<BufferStreamPODType T, std::uint64_t M, std::uint64_t N>
 	buffer_writer& write(const T(&obj)[M][N]) {
+		if (!this->test_write(sizeof(T) * N * M)) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_WRITE_ERROR_MESSAGE};
+		}
 
 		for (std::uint64_t i = 0; i < M; i++) {
 			for (std::uint64_t j = 0; j < N; j++) {
@@ -113,6 +123,9 @@ public:
 	/// Write an std::array of POD types into the stream
 	template<BufferStreamPODType T, std::uint64_t N>
 	buffer_writer& write(const std::array<T, N>& obj) {
+		if (!this->test_write(sizeof(T) * N)) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_WRITE_ERROR_MESSAGE};
+		}
 
 		if (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
 			this->write_into_buffer(reinterpret_cast<const std::byte*>(obj.data()), sizeof(T) * N);
@@ -134,6 +147,10 @@ public:
 	buffer_writer& write(const T& obj) {
 		if (!obj.size()) {
 			return *this;
+		}
+
+		if (!this->test_write(obj.size())) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_WRITE_ERROR_MESSAGE};
 		}
 
 		// If the container is contigous and our endianess matches, we can skip copying object by object
@@ -167,6 +184,10 @@ public:
 			return *this;
 		}
 
+		if (!this->test_write(sizeof(T) * n)) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_WRITE_ERROR_MESSAGE};
+		}
+
 		// && (BufferStreamNonResizableContiguousContainer<T> || BufferStreamResizableContiguousContainer<T>)
 		// ^ This was removed from the if check, no idea why it was here in the first place?
 		if (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
@@ -185,6 +206,10 @@ public:
 	buffer_writer& write(const std::span<T>& obj) {
 		if (obj.empty()) {
 			return *this;
+		}
+
+		if (!this->test_write(obj.size())) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_WRITE_ERROR_MESSAGE};
 		}
 
 		if constexpr (BufferStreamPODByteType<T>) {
@@ -213,6 +238,10 @@ public:
 
 		if (!maxSize) {
 			maxSize = obj.size() + 1;
+		}
+
+		if (!this->test_write(sizeof(typename std::string_view::value_type) * maxSize)) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_WRITE_ERROR_MESSAGE};
 		}
 
 		for (std::uint64_t i = 0; i < maxSize; i++) {

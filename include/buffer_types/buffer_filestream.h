@@ -16,7 +16,6 @@ enum FileStreamOptions {
 };
 
 class buffer_filestream : public virtual buffer_interface {
-
 protected:
     mutable std::fstream file;
     std::ios::openmode openMode;
@@ -55,9 +54,6 @@ protected:
     }
 
     buffer_filestream& read_from_buffer(std::byte* obj, const std::uint64_t size) override {
-        if (this->useExceptions && static_cast<std::uint64_t>(file.tellg()) + size > this->file_size) {
-            throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
-        }
 
         file.read(reinterpret_cast<char*>(obj), size);
         file.seekp(file.tellg()); // Enforce cursor parity.
@@ -65,14 +61,17 @@ protected:
         return *this;
     }
 
-    buffer_filestream& write_into_buffer(const std::byte* obj, const std::uint64_t size) override {
+    [[nodiscard]] bool test_read(std::uint64_t size) override {
+        return !(this->useExceptions && static_cast<std::uint64_t>(file.tellg()) + size > this->file_size);
+    }
 
+    [[nodiscard]] bool test_write(std::uint64_t) override {
+        /// Opening permisions are decided by the programmer.
         assert((this->openMode & std::ios::out) != 0 && BUFFFILESTREAM_MODE_WRITE_ERROR_MESSAGE);
+        return true;
+    }
 
-        std::uint64_t cur_pos = file.tellp();
-        if (cur_pos + size > this->file_size && !this->resize_buffer(cur_pos + size) && this->useExceptions) {
-            throw std::overflow_error{BUFFERSTREAM_OVERFLOW_WRITE_ERROR_MESSAGE};
-        }
+    buffer_filestream& write_into_buffer(const std::byte* obj, const std::uint64_t size) override {
 
         file.write(reinterpret_cast<const char*>(obj), size);
         this->file_size += size;

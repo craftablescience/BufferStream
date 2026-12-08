@@ -41,9 +41,6 @@ protected:
     /// @param obj Where to read into
     /// @param size How many bytes to read
     buffer_interface& read_from_buffer(std::byte* obj, std::uint64_t size) override {
-        if (this->useExceptions && this->bufferPos + size > this->bufferLen) {
-            throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
-        }
 
         std::memcpy(obj, this->buffer + this->bufferPos, size);
         this->bufferPos += size;
@@ -55,14 +52,19 @@ protected:
     /// @param obj The bytes to write
     /// @param size Size of obj, how many bytes to write
     buffer_interface& write_into_buffer(const std::byte* obj, std::uint64_t size) override {
-        if (this->bufferPos + size > this->bufferLen && !this->resize_buffer(this->bufferPos + size) && this->useExceptions) {
-            throw std::overflow_error{BUFFERSTREAM_OVERFLOW_WRITE_ERROR_MESSAGE};
-        }
 
         std::memcpy(this->buffer + this->bufferPos, obj, size);
         this->bufferPos += size;
 
         return static_cast<buffer_interface&>(*this);;
+    }
+
+    [[nodiscard]] bool test_read(std::uint64_t size) override {
+        return !(this->useExceptions && this->bufferPos + size > this->bufferLen);
+    }
+
+    [[nodiscard]] bool test_write(std::uint64_t size) override {
+        return !(this->bufferPos + size > this->bufferLen && !this->resize_buffer(this->bufferPos + size) && this->useExceptions);
     }
 
     /// Attempt to resize the buffer.

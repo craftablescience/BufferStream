@@ -98,6 +98,12 @@ protected:
 	/// @param newLen New length of the buffer
 	[[nodiscard]] virtual bool resize_buffer(std::uint64_t newLen) = 0;
 
+	/// Returns true if we can read this many bytes.
+	[[nodiscard]] virtual bool test_read(std::uint64_t size) = 0;
+
+	/// Returns true if we can write this many bytes.
+	[[nodiscard]] virtual bool test_write(std::uint64_t size) = 0;
+
 public:
 	/// Returns the execeptions enabled state.
 	[[nodiscard]] bool are_exceptions_enabled() const {

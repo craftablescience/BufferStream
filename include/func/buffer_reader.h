@@ -52,6 +52,9 @@ public:
 	/// Read a basic (POD) type from the buffer.
 	template<BufferStreamPODType T>
 	buffer_reader& read(T& obj) {
+		if (!this->test_read(sizeof(T))) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
+		}
 
 		this->read_from_buffer(reinterpret_cast<std::byte*>(&obj), sizeof(T));
 
@@ -98,6 +101,9 @@ public:
 	/// Read an array from the buffer stream.
 	template<BufferStreamPODType T, std::uint64_t N>
 	buffer_reader& read(T(&obj)[N]) {
+		if (!this->test_read(sizeof(T) * N)) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
+		}
 
 		if (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
 			this->read_from_buffer(reinterpret_cast<std::byte*>(&obj), sizeof(T) * N); // If the endianess matches and we're reading a POD type we can cast the raw data onto the array, saving a lot of time.
@@ -118,6 +124,10 @@ public:
 	/// Read a 2D array from the stream.
 	template<BufferStreamPODType T, std::uint64_t M, std::uint64_t N>
 	buffer_reader& read(T(&obj)[M][N]) {
+		if (!this->test_read(sizeof(T) * N * M)) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
+		}
+
 		for (std::uint64_t i = 0; i < M; i++) {
 			for (std::uint64_t j = 0; j < N; j++) {
 				this->read(obj[i][j]);
@@ -134,6 +144,9 @@ public:
 	/// Read an std::array from the stream.
 	template<BufferStreamPODType T, std::uint64_t N>
 	buffer_reader& read(std::array<T, N>& obj) {
+		if (!this->test_read(sizeof(T) * N)) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
+		}
 
 		if (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
 			this->read_from_buffer(reinterpret_cast<std::byte*>(obj.data()), sizeof(T) * N);
@@ -154,11 +167,15 @@ public:
 	/// @param n The amount of elements to read
 	template<BufferStreamPossiblyNonContiguousResizableContainer T>
 	buffer_reader& read(T& obj, std::uint64_t n) {
-
-		obj.clear();
 		if (!n) {
 			return *this;
 		}
+
+		if (!this->test_read(sizeof(typename T::value_type) * n)) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
+		}
+
+		obj.clear();
 		if constexpr (BufferStreamPODByteType<typename T::value_type> && BufferStreamResizableContiguousContainer<T>) {
 			if (ENDIAN_MATCH) {
 				obj.resize(n);
@@ -207,6 +224,10 @@ public:
 			return *this;
 		}
 
+		if (!this->test_read(sizeof(T) * n)) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
+		}
+
 		if (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
 			this->read_from_buffer(reinterpret_cast<std::byte*>(obj), sizeof(T) * n);
 		} else {
@@ -222,6 +243,10 @@ public:
 	buffer_reader& read(std::span<T>& obj) {
 		if (obj.empty()) {
 			return *this;
+		}
+
+		if (!this->test_read(sizeof(T) * obj.size())) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
 		}
 
 		if (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
@@ -247,6 +272,10 @@ public:
 		assert(!obj.empty() && "Passed span cannot be empty!");
 		if (!n) {
 			n = obj.size();
+		}
+
+		if (!this->test_read(sizeof(T) * n)) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
 		}
 
 		if (BufferStreamPODByteType<T> && ENDIAN_MATCH) {
@@ -278,6 +307,9 @@ public:
 	/// @param n Maximum amount of characters to read
 	/// @param stopOnNullTerminator Determines if the reading stops when \0 has been encountered, or continues past it and reads up until n amount of chars has been read.
 	buffer_reader& read(std::string& obj, std::uint64_t n, bool stopOnNullTerminator = true) {
+		if (!stopOnNullTerminator && !this->test_read(sizeof(typename std::string::value_type) * n)) {
+			throw std::overflow_error{BUFFERSTREAM_OVERFLOW_READ_ERROR_MESSAGE};
+		}
 
 		obj.clear();
 		if (!n) {
@@ -358,19 +390,6 @@ public:
 	}
 
 
-	/// Retrieve a span of T objects at a given position
-	/// @param n The length of the span
-	/// @param offset Starting byte of the object
-	/// @param offsetFrom From what point do we calculate the offset (start/current/end). If "end" is selected, the offset is applied in the reverse direction (negative value will cause a buffer overflow error!).
-	template<BufferStreamPODType T>
-	[[nodiscard]] std::span<T> at_span(std::uint64_t n, std::int64_t offset, std::ios::seekdir offsetFrom = std::ios::beg) {
-		const std::uint64_t pos = this->tell();
-		std::span<T> val;
-		this->seek(offset, offsetFrom);
-		this->read<std::span<T>>(val, n);
-		this->seek(pos);
-		return val;
-	}
 
 	/// Retrieve an object at a given position
 	/// @param offset Starting byte of the object
