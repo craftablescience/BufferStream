@@ -1,7 +1,7 @@
 #pragma once
 #include <functional>
 #include <utility>
-
+#include <cstring>
 #include "buffer_types/buffer_interface.h"
 
 namespace BufferStream {
