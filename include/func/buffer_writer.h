@@ -257,7 +257,7 @@ public:
 				this->write('\0');
 
 			} else if (obj.size() >= maxSize && ensureNullTerminated) { // If we can't fit it
-				this->seek(-static_cast<const std::int64_t>(sizeof(typename std::string_view::value_type)), std::ios::cur);
+				this->seek(-static_cast<std::int64_t>(sizeof(typename std::string_view::value_type)), std::ios::cur);
 				this->write('\0');
 			}
 		}
