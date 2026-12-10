@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(bufferstream)
+project(bufferstream VERSION 1.0.0)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -7,9 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(BUFFERSTREAM_BUILD_TESTS "Build tests" ${PROJECT_IS_TOP_LEVEL})
 
 # Create library
-add_library(${PROJECT_NAME} INTERFACE
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/BufferStream.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/FileStream.h")
+add_library(${PROJECT_NAME} INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include/bufferstream.hpp")
 
 target_include_directories(${PROJECT_NAME} INTERFACE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -27,11 +25,9 @@ if(BUFFERSTREAM_BUILD_TESTS)
     FetchContent_MakeAvailable(googletest)
     enable_testing()
 
-    add_executable(${BUFFERSTREAM_TEST_NAME}
-            "${CMAKE_CURRENT_SOURCE_DIR}/test/BufferStream.cpp")
+    add_executable(${BUFFERSTREAM_TEST_NAME} "${CMAKE_CURRENT_SOURCE_DIR}/test/bufferstream.cpp")
 
-    target_link_libraries(${BUFFERSTREAM_TEST_NAME} PUBLIC
-            gtest_main ${PROJECT_NAME})
+    target_link_libraries(${BUFFERSTREAM_TEST_NAME} PUBLIC gtest_main ${PROJECT_NAME})
 
     # Enable warnings, warnings are errors
     if(MSVC)
